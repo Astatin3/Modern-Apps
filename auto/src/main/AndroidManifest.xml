@@ -158,7 +158,7 @@
          no query entry, but the explicit package row keeps the intent clear. -->
     <queries>
         <package android:name="com.vayunmathur.maps" />
-        <package android:name="com.vayunmathur.music" />
+        <package android:name="dev.astatin3.ma.music" />
         <package android:name="com.vayunmathur.communicate" />
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />

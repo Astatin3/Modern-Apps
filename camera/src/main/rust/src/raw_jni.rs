@@ -9,13 +9,13 @@ use jni_bridge::{jni_direct, jni_fn};
 
 // --- RAW night path: packed Bayer frames, linear merge ---
 
-jni_direct! { Java_com_vayunmathur_camera_platform_StitchNative_newRawNightSession -> jlong; (_class: JClass<'l>) {
+jni_direct! { Java_dev_astatin3_ma_camera_platform_StitchNative_newRawNightSession -> jlong; (_class: JClass<'l>) {
     let h = next_handle();
     raw_night_registry().lock().unwrap().insert(h, Vec::new());
     h
 } }
 
-jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_addRawFrame; (_class: JClass<'l>, handle: jlong, bytes: JByteArray<'l>, width: jint, height: jint, format: jint, black_level: jfloat, white_level: jfloat, cfa: jint, r_gain: jfloat, g_gain: jfloat, b_gain: jfloat, exposure_scale: jfloat) |env| {
+jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_addRawFrame; (_class: JClass<'l>, handle: jlong, bytes: JByteArray<'l>, width: jint, height: jint, format: jint, black_level: jfloat, white_level: jfloat, cfa: jint, r_gain: jfloat, g_gain: jfloat, b_gain: jfloat, exposure_scale: jfloat) |env| {
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 || w > 20000 || h > 20000 {
         return Ok(());
@@ -49,7 +49,7 @@ jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_addRawFrame; (_class
     Ok(())
 } }
 
-jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_mergeRawNight -> jbyteArray; (_class: JClass<'l>, handle: jlong, exposure_gain: jfloat) |env| {
+jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_mergeRawNight -> jbyteArray; (_class: JClass<'l>, handle: jlong, exposure_gain: jfloat) |env| {
     let null = std::ptr::null_mut();
     let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let frames = raw_night_registry().lock().unwrap().remove(&handle)?;
@@ -65,6 +65,6 @@ jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_mergeRawNight -> jby
     }
 } }
 
-jni_direct! { Java_com_vayunmathur_camera_platform_StitchNative_freeRawNight; (_class: JClass<'l>, handle: jlong) {
+jni_direct! { Java_dev_astatin3_ma_camera_platform_StitchNative_freeRawNight; (_class: JClass<'l>, handle: jlong) {
     raw_night_registry().lock().unwrap().remove(&handle);
 } }

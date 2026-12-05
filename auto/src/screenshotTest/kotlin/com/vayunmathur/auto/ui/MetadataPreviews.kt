@@ -118,8 +118,8 @@ class MetadataPreviews {
         PinnedAppRow(
             app = DiscoveredApp(
                 component = ComponentName(
-                    "com.vayunmathur.music",
-                    "com.vayunmathur.music.service.car.MusicCarAppService",
+                    "dev.astatin3.ma.music",
+                    "dev.astatin3.ma.music.service.car.MusicCarAppService",
                 ),
                 label = "Music",
                 icon = null,

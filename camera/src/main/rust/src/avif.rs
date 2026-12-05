@@ -252,7 +252,7 @@ mod avif_tests;
 jni_fn! { /// JNI entry for `StitchNative.encodeAvifExif`: RGBA frame + TIFF Exif
 /// payload in (empty array = no payload), AVIF bytes with a muxed Exif
 /// item out, null on any failure so Kotlin falls back to JPEG.
-Java_com_vayunmathur_camera_platform_StitchNative_encodeAvifExif -> jni::sys::jbyteArray; (_class: jni::objects::JClass<'l>, rgba: jni::objects::JByteArray<'l>, width: jni::sys::jint, height: jni::sys::jint, quality: jni::sys::jfloat, speed: jni::sys::jint, exif: jni::objects::JByteArray<'l>) |env| {
+Java_dev_astatin3_ma_camera_platform_StitchNative_encodeAvifExif -> jni::sys::jbyteArray; (_class: jni::objects::JClass<'l>, rgba: jni::objects::JByteArray<'l>, width: jni::sys::jint, height: jni::sys::jint, quality: jni::sys::jfloat, speed: jni::sys::jint, exif: jni::objects::JByteArray<'l>) |env| {
         let null = std::ptr::null_mut();
         if width <= 0 || height <= 0 {
             return Ok(null);
@@ -288,7 +288,7 @@ Java_com_vayunmathur_camera_platform_StitchNative_encodeAvifExif -> jni::sys::jb
 
 jni_fn! { /// JNI entry for `StitchNative.encodeAvif`: RGBA frame in, AVIF bytes out,
 /// null on any failure so Kotlin falls back to JPEG.
-Java_com_vayunmathur_camera_platform_StitchNative_encodeAvif -> jni::sys::jbyteArray; (_class: jni::objects::JClass<'l>, rgba: jni::objects::JByteArray<'l>, width: jni::sys::jint, height: jni::sys::jint, quality: jni::sys::jfloat, speed: jni::sys::jint) |env| {
+Java_dev_astatin3_ma_camera_platform_StitchNative_encodeAvif -> jni::sys::jbyteArray; (_class: jni::objects::JClass<'l>, rgba: jni::objects::JByteArray<'l>, width: jni::sys::jint, height: jni::sys::jint, quality: jni::sys::jfloat, speed: jni::sys::jint) |env| {
         let null = std::ptr::null_mut();
         if width <= 0 || height <= 0 {
             return Ok(null);

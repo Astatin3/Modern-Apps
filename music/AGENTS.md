@@ -25,7 +25,7 @@ _Install: ./install music (dev by default)._
 
 ## One APK, two form factors (phone + watch)
 This module is the single Music APK for phones and watches: same
-`applicationId = "com.vayunmathur.music"` and signing on both, as the
+`applicationId = "dev.astatin3.ma.music"` and signing on both, as the
 WearLink handshake requires. The manifest deliberately declares no
 `android.hardware.type.watch` feature (required=true would block
 phones; required=false is disallowed for this feature), plus
@@ -56,81 +56,81 @@ player or session on a watch.
 
 ## Key files
 ### Root — entry + navigation
-- com/vayunmathur/music/MainActivity.kt
-- com/vayunmathur/music/Navigation.kt
-- com/vayunmathur/music/Route.kt
+- dev/astatin3/ma/music/MainActivity.kt
+- dev/astatin3/ma/music/Navigation.kt
+- dev/astatin3/ma/music/Route.kt
 ### data/ — Room library
-- com/vayunmathur/music/data/MusicDatabase.kt
-- com/vayunmathur/music/data/MusicRepository.kt
-- com/vayunmathur/music/data/Music.kt
-- com/vayunmathur/music/data/Album.kt
-- com/vayunmathur/music/data/Artist.kt
-- com/vayunmathur/music/data/Playlist.kt
+- dev/astatin3/ma/music/data/MusicDatabase.kt
+- dev/astatin3/ma/music/data/MusicRepository.kt
+- dev/astatin3/ma/music/data/Music.kt
+- dev/astatin3/ma/music/data/Album.kt
+- dev/astatin3/ma/music/data/Artist.kt
+- dev/astatin3/ma/music/data/Playlist.kt
 ### platform/ — ViewModel, playback glue, lyrics
-- com/vayunmathur/music/platform/MusicViewModel.kt
-- com/vayunmathur/music/platform/MusicUiContract.kt
-- com/vayunmathur/music/platform/PlaybackManager.kt
-- com/vayunmathur/music/platform/CastPlayback.kt
-- com/vayunmathur/music/platform/Lyrics.kt
-- com/vayunmathur/music/platform/EmbeddedLyrics.kt
-- com/vayunmathur/music/platform/SyncWorker.kt
-- com/vayunmathur/music/platform/Util.kt
-- com/vayunmathur/music/platform/FormFactor.kt — watch detection (`FEATURE_WATCH`)
+- dev/astatin3/ma/music/platform/MusicViewModel.kt
+- dev/astatin3/ma/music/platform/MusicUiContract.kt
+- dev/astatin3/ma/music/platform/PlaybackManager.kt
+- dev/astatin3/ma/music/platform/CastPlayback.kt
+- dev/astatin3/ma/music/platform/Lyrics.kt
+- dev/astatin3/ma/music/platform/EmbeddedLyrics.kt
+- dev/astatin3/ma/music/platform/SyncWorker.kt
+- dev/astatin3/ma/music/platform/Util.kt
+- dev/astatin3/ma/music/platform/FormFactor.kt — watch detection (`FEATURE_WATCH`)
 ### service/ — playback + Auto tree + cast queue
-- com/vayunmathur/music/service/PlaybackService.kt
-- com/vayunmathur/music/service/MusicLibraryTree.kt
-- com/vayunmathur/music/service/CastingPlayer.kt
-- com/vayunmathur/music/service/CastQueue.kt
+- dev/astatin3/ma/music/service/PlaybackService.kt
+- dev/astatin3/ma/music/service/MusicLibraryTree.kt
+- dev/astatin3/ma/music/service/CastingPlayer.kt
+- dev/astatin3/ma/music/service/CastQueue.kt
 ### sync/ — wear companion sync (both sides, one APK)
-- com/vayunmathur/music/sync/WearMusicSync.kt — phone conduit client node; page publish, playback stream, op execution
-- com/vayunmathur/music/sync/WearLinkBridge.kt — watch conduit client node; page/playback receive, op send, watch-state publish
+- dev/astatin3/ma/music/sync/WearMusicSync.kt — phone conduit client node; page publish, playback stream, op execution
+- dev/astatin3/ma/music/sync/WearLinkBridge.kt — watch conduit client node; page/playback receive, op send, watch-state publish
 ### Watch experience (ui/ + data/)
-- com/vayunmathur/music/ui/WearMainActivity.kt — watch entry
-- com/vayunmathur/music/ui/WearRoute.kt, WearMusicRoot.kt, WearHomeScreen.kt, WearPageLoader.kt, WearNowPlayingScreen.kt, WearTrackListScreen.kt, WearAlbumListScreen.kt, WearArtistListScreen.kt, WearPlaylistListScreen.kt, WearQueueScreen.kt, WearSearchScreen.kt, WearAddToPlaylistScreen.kt, WearSettingsScreen.kt
-- com/vayunmathur/music/data/WearMusicStore.kt — visited page snapshots + latest playback state (`wear-music-pages.json`)
+- dev/astatin3/ma/music/ui/WearMainActivity.kt — watch entry
+- dev/astatin3/ma/music/ui/WearRoute.kt, WearMusicRoot.kt, WearHomeScreen.kt, WearPageLoader.kt, WearNowPlayingScreen.kt, WearTrackListScreen.kt, WearAlbumListScreen.kt, WearArtistListScreen.kt, WearPlaylistListScreen.kt, WearQueueScreen.kt, WearSearchScreen.kt, WearAddToPlaylistScreen.kt, WearSettingsScreen.kt
+- dev/astatin3/ma/music/data/WearMusicStore.kt — visited page snapshots + latest playback state (`wear-music-pages.json`)
 ### intents/ — assistant playback IPC
-- com/vayunmathur/music/intents/PlayIntent.kt
-- com/vayunmathur/music/intents/SearchIntent.kt
-- com/vayunmathur/music/intents/NowPlayingIntent.kt — `music_get_now_playing` (`NowPlayingData`)
-- com/vayunmathur/music/intents/GetPlaylistsIntent.kt — `music_get_playlists` (names/counts, cap 10)
-- com/vayunmathur/music/intents/GetPlaylistTracksIntent.kt — `music_get_playlist_tracks` (titles, cap 10)
-- com/vayunmathur/music/intents/AudioPreviewActivity.kt
+- dev/astatin3/ma/music/intents/PlayIntent.kt
+- dev/astatin3/ma/music/intents/SearchIntent.kt
+- dev/astatin3/ma/music/intents/NowPlayingIntent.kt — `music_get_now_playing` (`NowPlayingData`)
+- dev/astatin3/ma/music/intents/GetPlaylistsIntent.kt — `music_get_playlists` (names/counts, cap 10)
+- dev/astatin3/ma/music/intents/GetPlaylistTracksIntent.kt — `music_get_playlist_tracks` (titles, cap 10)
+- dev/astatin3/ma/music/intents/AudioPreviewActivity.kt
 ### ui/ + ui/components/ + ui/dialogs/ — library, player, playlists
-- com/vayunmathur/music/ui/MusicTabsScreen.kt
-- com/vayunmathur/music/ui/HomeScreen.kt
-- com/vayunmathur/music/ui/SongsScreen.kt
-- com/vayunmathur/music/ui/SongScreen.kt
-- com/vayunmathur/music/ui/AlbumScreen.kt
-- com/vayunmathur/music/ui/AlbumDetailScreen.kt
-- com/vayunmathur/music/ui/AlbumDetailContent.kt
-- com/vayunmathur/music/ui/ArtistScreen.kt
-- com/vayunmathur/music/ui/ArtistDetailScreen.kt
-- com/vayunmathur/music/ui/PlaylistScreen.kt
-- com/vayunmathur/music/ui/PlaylistDetailScreen.kt
-- com/vayunmathur/music/ui/NowPlayingScreen.kt
-- com/vayunmathur/music/ui/NowPlayingColumn.kt
-- com/vayunmathur/music/ui/NowPlayingQueue.kt
-- com/vayunmathur/music/ui/NowPlayingWideLayout.kt
-- com/vayunmathur/music/ui/LyricsView.kt
-- com/vayunmathur/music/ui/components/NowPlayingBar.kt
-- com/vayunmathur/music/ui/components/PlayingBottomBar.kt
-- com/vayunmathur/music/ui/components/PlayShuffleRow.kt
-- com/vayunmathur/music/ui/components/ShufflePlayFab.kt
-- com/vayunmathur/music/ui/components/NewPlaylistFab.kt
-- com/vayunmathur/music/ui/components/AddToPlaylistButton.kt
-- com/vayunmathur/music/ui/components/MusicTabsBar.kt
-- com/vayunmathur/music/ui/components/TrackListItem.kt
-- com/vayunmathur/music/ui/AlbumsContent.kt
-- com/vayunmathur/music/ui/ArtistsContent.kt
-- com/vayunmathur/music/ui/PlaylistsContent.kt
-- com/vayunmathur/music/ui/AlbumDetailContent.kt
-- com/vayunmathur/music/ui/ArtistDetailContent.kt
-- com/vayunmathur/music/ui/PlaylistDetailContent.kt
-- com/vayunmathur/music/ui/dialogs/AddToPlaylistDialog.kt
-- com/vayunmathur/music/ui/dialogs/AddToPlaylistDialogContent.kt
-- com/vayunmathur/music/ui/dialogs/CreatePlaylistDialog.kt
-- com/vayunmathur/music/ui/dialogs/DeletePlaylistDialogContent.kt
-- com/vayunmathur/music/ui/dialogs/RenamePlaylistDialogContent.kt
+- dev/astatin3/ma/music/ui/MusicTabsScreen.kt
+- dev/astatin3/ma/music/ui/HomeScreen.kt
+- dev/astatin3/ma/music/ui/SongsScreen.kt
+- dev/astatin3/ma/music/ui/SongScreen.kt
+- dev/astatin3/ma/music/ui/AlbumScreen.kt
+- dev/astatin3/ma/music/ui/AlbumDetailScreen.kt
+- dev/astatin3/ma/music/ui/AlbumDetailContent.kt
+- dev/astatin3/ma/music/ui/ArtistScreen.kt
+- dev/astatin3/ma/music/ui/ArtistDetailScreen.kt
+- dev/astatin3/ma/music/ui/PlaylistScreen.kt
+- dev/astatin3/ma/music/ui/PlaylistDetailScreen.kt
+- dev/astatin3/ma/music/ui/NowPlayingScreen.kt
+- dev/astatin3/ma/music/ui/NowPlayingColumn.kt
+- dev/astatin3/ma/music/ui/NowPlayingQueue.kt
+- dev/astatin3/ma/music/ui/NowPlayingWideLayout.kt
+- dev/astatin3/ma/music/ui/LyricsView.kt
+- dev/astatin3/ma/music/ui/components/NowPlayingBar.kt
+- dev/astatin3/ma/music/ui/components/PlayingBottomBar.kt
+- dev/astatin3/ma/music/ui/components/PlayShuffleRow.kt
+- dev/astatin3/ma/music/ui/components/ShufflePlayFab.kt
+- dev/astatin3/ma/music/ui/components/NewPlaylistFab.kt
+- dev/astatin3/ma/music/ui/components/AddToPlaylistButton.kt
+- dev/astatin3/ma/music/ui/components/MusicTabsBar.kt
+- dev/astatin3/ma/music/ui/components/TrackListItem.kt
+- dev/astatin3/ma/music/ui/AlbumsContent.kt
+- dev/astatin3/ma/music/ui/ArtistsContent.kt
+- dev/astatin3/ma/music/ui/PlaylistsContent.kt
+- dev/astatin3/ma/music/ui/AlbumDetailContent.kt
+- dev/astatin3/ma/music/ui/ArtistDetailContent.kt
+- dev/astatin3/ma/music/ui/PlaylistDetailContent.kt
+- dev/astatin3/ma/music/ui/dialogs/AddToPlaylistDialog.kt
+- dev/astatin3/ma/music/ui/dialogs/AddToPlaylistDialogContent.kt
+- dev/astatin3/ma/music/ui/dialogs/CreatePlaylistDialog.kt
+- dev/astatin3/ma/music/ui/dialogs/DeletePlaylistDialogContent.kt
+- dev/astatin3/ma/music/ui/dialogs/RenamePlaylistDialogContent.kt
 
 ## Verify (this module only)
 ```

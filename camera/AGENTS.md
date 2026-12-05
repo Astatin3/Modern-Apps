@@ -24,7 +24,7 @@ _Install: ./install camera (dev by default)._
 
 ## One APK, two form factors (phone + watch)
 This module is the single Camera APK for phones and watches: same
-`applicationId = "com.vayunmathur.camera"` and signing on both. The manifest deliberately declares no
+`applicationId = "dev.astatin3.ma.camera"` and signing on both. The manifest deliberately declares no
 `android.hardware.type.watch` feature (required=true would block
 phones; required=false is disallowed for this feature), declares the
 camera feature not-required (a watch has no camera; the watch
@@ -61,93 +61,93 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 
 ## Key files
 ### Root — entry + navigation
-- com/vayunmathur/camera/MainActivity.kt
-- com/vayunmathur/camera/Route.kt
+- dev/astatin3/ma/camera/MainActivity.kt
+- dev/astatin3/ma/camera/Route.kt
 ### domain/ — pure lens-selection logic
-- com/vayunmathur/camera/domain/LensModel.kt
-- com/vayunmathur/camera/domain/LensDiscovery.kt — offered-lens computation over pure `LensCandidate`s: every session-configurable camera the HAL exposes (top-level ids plus logical cameras' physical sub-cameras) is offered; a physical ultra-wide is never dropped for overlapping the logical zoom range; on logical-only devices the logical camera's zoom-ratio range synthesizes the ultra-wide (sub-1x) and telephoto (2x) stops no camera id exposes, anchored to the logical id (`PhysicalLens.synthesizedFromZoomRange`)
-- com/vayunmathur/camera/domain/LensSelectionLogic.kt
-- com/vayunmathur/camera/domain/ArgbToI420Converter.kt — bulk ARGB→YUV 4:2:0 for the Motion Photo clip
-- com/vayunmathur/camera/domain/MotionSaveQueue.kt — bound on Motion Photos still saving after the shutter
-- com/vayunmathur/camera/domain/StillCaptureModePolicy.kt — ZSL vs MINIMIZE_LATENCY choice
-- com/vayunmathur/camera/domain/CaptureRotation.kt — the one capture-rotation decision (sensor + physical display + facing) and EXIF convention
-- com/vayunmathur/camera/domain/AnalysisRotation.kt — analysis-frame rotation (same formula as CaptureRotation)
-- com/vayunmathur/camera/domain/PanoXmp.kt
-- com/vayunmathur/camera/domain/SphereWaypoints.kt — FOV-derived photo-sphere waypoint layout + fused-orientation yaw/pitch math
-- com/vayunmathur/camera/domain/MotionPhotoWriter.kt
+- dev/astatin3/ma/camera/domain/LensModel.kt
+- dev/astatin3/ma/camera/domain/LensDiscovery.kt — offered-lens computation over pure `LensCandidate`s: every session-configurable camera the HAL exposes (top-level ids plus logical cameras' physical sub-cameras) is offered; a physical ultra-wide is never dropped for overlapping the logical zoom range; on logical-only devices the logical camera's zoom-ratio range synthesizes the ultra-wide (sub-1x) and telephoto (2x) stops no camera id exposes, anchored to the logical id (`PhysicalLens.synthesizedFromZoomRange`)
+- dev/astatin3/ma/camera/domain/LensSelectionLogic.kt
+- dev/astatin3/ma/camera/domain/ArgbToI420Converter.kt — bulk ARGB→YUV 4:2:0 for the Motion Photo clip
+- dev/astatin3/ma/camera/domain/MotionSaveQueue.kt — bound on Motion Photos still saving after the shutter
+- dev/astatin3/ma/camera/domain/StillCaptureModePolicy.kt — ZSL vs MINIMIZE_LATENCY choice
+- dev/astatin3/ma/camera/domain/CaptureRotation.kt — the one capture-rotation decision (sensor + physical display + facing) and EXIF convention
+- dev/astatin3/ma/camera/domain/AnalysisRotation.kt — analysis-frame rotation (same formula as CaptureRotation)
+- dev/astatin3/ma/camera/domain/PanoXmp.kt
+- dev/astatin3/ma/camera/domain/SphereWaypoints.kt — FOV-derived photo-sphere waypoint layout + fused-orientation yaw/pitch math
+- dev/astatin3/ma/camera/domain/MotionPhotoWriter.kt
 ### platform/ — capability queries
-- com/vayunmathur/camera/platform/CameraCapabilities.kt
-- com/vayunmathur/camera/platform/WearCameraSync.kt — phone conduit client node; mirrored state/thumbnail publish, op handling, preview streaming; wire protocol `com.vayunmathur.library.wearlink.camera.WearCameraProtocol` (WCF1 frames) in `:library:wearlink`; this module's `WearCameraProtocolTest` pins the golden JSON/frame bytes
-- com/vayunmathur/camera/platform/LensSelector.kt
+- dev/astatin3/ma/camera/platform/CameraCapabilities.kt
+- dev/astatin3/ma/camera/platform/WearCameraSync.kt — phone conduit client node; mirrored state/thumbnail publish, op handling, preview streaming; wire protocol `com.vayunmathur.library.wearlink.camera.WearCameraProtocol` (WCF1 frames) in `:library:wearlink`; this module's `WearCameraProtocolTest` pins the golden JSON/frame bytes
+- dev/astatin3/ma/camera/platform/LensSelector.kt
 ### ui/ — single screen + settings + panes
-- com/vayunmathur/camera/ui/CameraScreen.kt
-- com/vayunmathur/camera/ui/CameraScreenState.kt
-- com/vayunmathur/camera/ui/CameraScreenKit.kt
-- com/vayunmathur/camera/ui/CameraScreenEffects.kt
-- com/vayunmathur/camera/ui/CameraPreviewBox.kt
-- com/vayunmathur/camera/ui/CameraPreviewOverlays.kt
-- com/vayunmathur/camera/ui/CaptureFlashOverlay.kt
-- com/vayunmathur/camera/ui/CameraOverlays.kt
-- com/vayunmathur/camera/ui/CameraPanoramaOverlay.kt
-- com/vayunmathur/camera/ui/CameraTopBar.kt
-- com/vayunmathur/camera/ui/CameraBottomControls.kt
-- com/vayunmathur/camera/ui/CameraShutterPane.kt
-- com/vayunmathur/camera/ui/CameraShutterRow.kt
-- com/vayunmathur/camera/ui/CameraModeBars.kt
-- com/vayunmathur/camera/ui/CameraModesPane.kt
-- com/vayunmathur/camera/ui/CameraSettingsBars.kt
-- com/vayunmathur/camera/ui/CameraSettingsColumn.kt
-- com/vayunmathur/camera/ui/CameraStatusIndicators.kt
-- com/vayunmathur/camera/ui/CameraWideLayout.kt
-- com/vayunmathur/camera/ui/ZoomBar.kt — the single zoom row (shown by default in `CameraSettingsColumn` when no setting pane is selected, hidden in zoom-locked panorama/photosphere; there is no zoom entry in the config row below it): continuous relative scrub (live via `setZoomRatioLive`, committed on release) + lens-stop chips, numbers rotating with device orientation. Scrub mapping is the pure `domain/ZoomScrub.kt` (log-scale, slop-compensated, monotonic across lens stops, chip set frozen mid-scrub)
-- com/vayunmathur/camera/ui/SettingsPage.kt
-- com/vayunmathur/camera/ui/CameraPostProcessingSettings.kt
+- dev/astatin3/ma/camera/ui/CameraScreen.kt
+- dev/astatin3/ma/camera/ui/CameraScreenState.kt
+- dev/astatin3/ma/camera/ui/CameraScreenKit.kt
+- dev/astatin3/ma/camera/ui/CameraScreenEffects.kt
+- dev/astatin3/ma/camera/ui/CameraPreviewBox.kt
+- dev/astatin3/ma/camera/ui/CameraPreviewOverlays.kt
+- dev/astatin3/ma/camera/ui/CaptureFlashOverlay.kt
+- dev/astatin3/ma/camera/ui/CameraOverlays.kt
+- dev/astatin3/ma/camera/ui/CameraPanoramaOverlay.kt
+- dev/astatin3/ma/camera/ui/CameraTopBar.kt
+- dev/astatin3/ma/camera/ui/CameraBottomControls.kt
+- dev/astatin3/ma/camera/ui/CameraShutterPane.kt
+- dev/astatin3/ma/camera/ui/CameraShutterRow.kt
+- dev/astatin3/ma/camera/ui/CameraModeBars.kt
+- dev/astatin3/ma/camera/ui/CameraModesPane.kt
+- dev/astatin3/ma/camera/ui/CameraSettingsBars.kt
+- dev/astatin3/ma/camera/ui/CameraSettingsColumn.kt
+- dev/astatin3/ma/camera/ui/CameraStatusIndicators.kt
+- dev/astatin3/ma/camera/ui/CameraWideLayout.kt
+- dev/astatin3/ma/camera/ui/ZoomBar.kt — the single zoom row (shown by default in `CameraSettingsColumn` when no setting pane is selected, hidden in zoom-locked panorama/photosphere; there is no zoom entry in the config row below it): continuous relative scrub (live via `setZoomRatioLive`, committed on release) + lens-stop chips, numbers rotating with device orientation. Scrub mapping is the pure `domain/ZoomScrub.kt` (log-scale, slop-compensated, monotonic across lens stops, chip set frozen mid-scrub)
+- dev/astatin3/ma/camera/ui/SettingsPage.kt
+- dev/astatin3/ma/camera/ui/CameraPostProcessingSettings.kt
 ### platform/ — ViewModel, sessions, engines
-- com/vayunmathur/camera/platform/CameraViewModel.kt
-- com/vayunmathur/camera/platform/CameraViewModelActions.kt
-- com/vayunmathur/camera/platform/CameraViewModelTypes.kt
-- com/vayunmathur/camera/platform/CameraStartup.kt
-- com/vayunmathur/camera/platform/CameraSessions.kt
-- com/vayunmathur/camera/platform/CaptureOrientation.kt — pushes the physical display rotation to live sessions
-- com/vayunmathur/camera/platform/CameraSingleCapture.kt
-- com/vayunmathur/camera/platform/CameraPhotoCapture.kt
-- com/vayunmathur/camera/platform/CameraCaptureProcessing.kt
-- com/vayunmathur/camera/platform/CameraVideoRecording.kt
-- com/vayunmathur/camera/platform/Camera2VideoRecordingEngine.kt
-- com/vayunmathur/camera/platform/Camera2SloMoGlue.kt
-- com/vayunmathur/camera/platform/CameraManualControls.kt
-- com/vayunmathur/camera/platform/CameraControls.kt
-- com/vayunmathur/camera/platform/CameraNightMode.kt
-- com/vayunmathur/camera/platform/CameraNightCapture.kt
-- com/vayunmathur/camera/platform/NightCaptureEngine.kt
-- com/vayunmathur/camera/platform/PanoramaEngine.kt
-- com/vayunmathur/camera/platform/GpuStitcher.kt
-- com/vayunmathur/camera/platform/StitchNative.kt — JNI bridge into `camera_stitch`
-- com/vayunmathur/camera/platform/PortraitBokeh.kt
-- com/vayunmathur/camera/platform/BokehAnalyzer.kt
-- com/vayunmathur/camera/platform/PhotoAnalyzer.kt
-- com/vayunmathur/camera/platform/MotionPhotoEncoder.kt
-- com/vayunmathur/camera/platform/VideoProcessor.kt
-- com/vayunmathur/camera/platform/CodecSupport.kt
+- dev/astatin3/ma/camera/platform/CameraViewModel.kt
+- dev/astatin3/ma/camera/platform/CameraViewModelActions.kt
+- dev/astatin3/ma/camera/platform/CameraViewModelTypes.kt
+- dev/astatin3/ma/camera/platform/CameraStartup.kt
+- dev/astatin3/ma/camera/platform/CameraSessions.kt
+- dev/astatin3/ma/camera/platform/CaptureOrientation.kt — pushes the physical display rotation to live sessions
+- dev/astatin3/ma/camera/platform/CameraSingleCapture.kt
+- dev/astatin3/ma/camera/platform/CameraPhotoCapture.kt
+- dev/astatin3/ma/camera/platform/CameraCaptureProcessing.kt
+- dev/astatin3/ma/camera/platform/CameraVideoRecording.kt
+- dev/astatin3/ma/camera/platform/Camera2VideoRecordingEngine.kt
+- dev/astatin3/ma/camera/platform/Camera2SloMoGlue.kt
+- dev/astatin3/ma/camera/platform/CameraManualControls.kt
+- dev/astatin3/ma/camera/platform/CameraControls.kt
+- dev/astatin3/ma/camera/platform/CameraNightMode.kt
+- dev/astatin3/ma/camera/platform/CameraNightCapture.kt
+- dev/astatin3/ma/camera/platform/NightCaptureEngine.kt
+- dev/astatin3/ma/camera/platform/PanoramaEngine.kt
+- dev/astatin3/ma/camera/platform/GpuStitcher.kt
+- dev/astatin3/ma/camera/platform/StitchNative.kt — JNI bridge into `camera_stitch`
+- dev/astatin3/ma/camera/platform/PortraitBokeh.kt
+- dev/astatin3/ma/camera/platform/BokehAnalyzer.kt
+- dev/astatin3/ma/camera/platform/PhotoAnalyzer.kt
+- dev/astatin3/ma/camera/platform/MotionPhotoEncoder.kt
+- dev/astatin3/ma/camera/platform/VideoProcessor.kt
+- dev/astatin3/ma/camera/platform/CodecSupport.kt
 ### platform/camera2/ — Camera2 driver
-- com/vayunmathur/camera/platform/camera2/Camera2Driver.kt
-- com/vayunmathur/camera/platform/camera2/Camera2Session.kt
-- com/vayunmathur/camera/platform/camera2/Camera2SessionRingCapture.kt
-- com/vayunmathur/camera/platform/camera2/Camera2ExtensionSession.kt
-- com/vayunmathur/camera/platform/camera2/Camera2HighSpeedSession.kt
-- com/vayunmathur/camera/platform/camera2/StillCapture.kt
-- com/vayunmathur/camera/platform/camera2/StreamSelection.kt
+- dev/astatin3/ma/camera/platform/camera2/Camera2Driver.kt
+- dev/astatin3/ma/camera/platform/camera2/Camera2Session.kt
+- dev/astatin3/ma/camera/platform/camera2/Camera2SessionRingCapture.kt
+- dev/astatin3/ma/camera/platform/camera2/Camera2ExtensionSession.kt
+- dev/astatin3/ma/camera/platform/camera2/Camera2HighSpeedSession.kt
+- dev/astatin3/ma/camera/platform/camera2/StillCapture.kt
+- dev/astatin3/ma/camera/platform/camera2/StreamSelection.kt
 ### Watch experience (ui/ + data/ + sync/)
-- com/vayunmathur/camera/ui/WearMainActivity.kt — watch entry (WearShellActivity)
-- com/vayunmathur/camera/ui/WearRoute.kt, WearViewfinderScreen.kt, WearControlsScreen.kt, WearLastCaptureScreen.kt
-- com/vayunmathur/camera/platform/FormFactor.kt — watch detection (`FEATURE_WATCH`)
-- com/vayunmathur/camera/data/WearCameraStore.kt — mirrored phone state + newest preview frame/thumbnail (in-memory only)
-- com/vayunmathur/camera/sync/WearLinkBridge.kt — watch conduit client node; mirrored state/thumbnail receive, preview frames, op sends
+- dev/astatin3/ma/camera/ui/WearMainActivity.kt — watch entry (WearShellActivity)
+- dev/astatin3/ma/camera/ui/WearRoute.kt, WearViewfinderScreen.kt, WearControlsScreen.kt, WearLastCaptureScreen.kt
+- dev/astatin3/ma/camera/platform/FormFactor.kt — watch detection (`FEATURE_WATCH`)
+- dev/astatin3/ma/camera/data/WearCameraStore.kt — mirrored phone state + newest preview frame/thumbnail (in-memory only)
+- dev/astatin3/ma/camera/sync/WearLinkBridge.kt — watch conduit client node; mirrored state/thumbnail receive, preview frames, op sends
 ### data/ — settings + saving
-- com/vayunmathur/camera/data/MediaStoreSaver.kt
-- com/vayunmathur/camera/data/CameraSettings.kt
-- com/vayunmathur/camera/data/CameraSaveLocation.kt
-- com/vayunmathur/camera/data/CameraSaveRouting.kt
+- dev/astatin3/ma/camera/data/MediaStoreSaver.kt
+- dev/astatin3/ma/camera/data/CameraSettings.kt
+- dev/astatin3/ma/camera/data/CameraSaveLocation.kt
+- dev/astatin3/ma/camera/data/CameraSaveRouting.kt
 
 ## Verify (this module only)
 ```

@@ -134,8 +134,8 @@ object CarAppDiscovery {
     @androidx.car.app.annotations.ExperimentalCarApi
     private val FIRST_PARTY_COMPONENTS: List<FirstPartyComponent> = listOf(
         FirstPartyComponent(
-            packageName = "com.vayunmathur.music",
-            className = "com.vayunmathur.music.service.car.MusicCarAppService",
+            packageName = "dev.astatin3.ma.music",
+            className = "dev.astatin3.ma.music.service.car.MusicCarAppService",
             label = "Music",
             categories = setOf("androidx.car.app.category.MEDIA"),
         ),

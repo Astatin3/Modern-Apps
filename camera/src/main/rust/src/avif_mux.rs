@@ -314,7 +314,7 @@ fn parse_iloc(bytes: &[u8], iloc: &BoxSpan) -> Option<Vec<IlocItem>> {
 jni_fn! { /// JNI entry for `StitchNative.muxAvifExif`: splices a TIFF Exif item
 /// into an already-encoded (e.g. hardware-encoded) AVIF file. Null on
 /// any failure so Kotlin falls back to the software encoder.
-Java_com_vayunmathur_camera_platform_StitchNative_muxAvifExif -> jni::sys::jbyteArray; (_class: jni::objects::JClass<'l>, avif: jni::objects::JByteArray<'l>, exif: jni::objects::JByteArray<'l>) |env| {
+Java_dev_astatin3_ma_camera_platform_StitchNative_muxAvifExif -> jni::sys::jbyteArray; (_class: jni::objects::JClass<'l>, avif: jni::objects::JByteArray<'l>, exif: jni::objects::JByteArray<'l>) |env| {
         let null = std::ptr::null_mut();
         let bytes = match env.convert_byte_array(&avif) {
             Ok(b) => b,

@@ -116,7 +116,7 @@ object CarApps {
             override val label = "music"
             override fun resolve(context: Context, pm: PackageManager): CarApp? {
                 val direct = runCatching {
-                    launcherApp(pm, "com.vayunmathur.music")
+                    launcherApp(pm, "dev.astatin3.ma.music")
                 }.getOrNull()
                 if (direct != null) return direct
                 // Fallback: anything declaring a browsable media surface.

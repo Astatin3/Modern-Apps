@@ -129,7 +129,7 @@ jni_fn! { /// JNI entry for `StitchNative.lumaStatsFromYPlane`: direct Y-plane b
 /// in, `[mean, gridWidth, gridHeight, grid...]` float array out, null on any
 /// failure (non-direct buffer, bad strides, undersized buffer) so Kotlin
 /// falls back to its own identical computation.
-Java_com_vayunmathur_camera_platform_StitchNative_lumaStatsFromYPlane -> jni::sys::jfloatArray; (_class: jni::objects::JClass<'l>, buffer: jni::objects::JByteBuffer<'l>, width: jni::sys::jint, height: jni::sys::jint, row_stride: jni::sys::jint, pixel_stride: jni::sys::jint) |env| {
+Java_dev_astatin3_ma_camera_platform_StitchNative_lumaStatsFromYPlane -> jni::sys::jfloatArray; (_class: jni::objects::JClass<'l>, buffer: jni::objects::JByteBuffer<'l>, width: jni::sys::jint, height: jni::sys::jint, row_stride: jni::sys::jint, pixel_stride: jni::sys::jint) |env| {
         let null = std::ptr::null_mut();
         if width <= 0 || height <= 0 || row_stride <= 0 || pixel_stride <= 0 {
             return Ok(null);

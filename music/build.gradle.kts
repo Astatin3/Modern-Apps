@@ -16,8 +16,9 @@ nativeAbis {
 }
 
 android {
+    namespace = "dev.astatin3.ma.music"
     defaultConfig {
-        applicationId = "com.vayunmathur.music"
+        applicationId = "dev.astatin3.ma.music"
     }
 }
 

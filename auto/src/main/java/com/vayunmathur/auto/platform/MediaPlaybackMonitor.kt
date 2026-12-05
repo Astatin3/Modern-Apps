@@ -163,7 +163,7 @@ class MediaPlaybackMonitor(
 
     private companion object {
         const val TAG = "MaAuto.Media"
-        const val MUSIC_PACKAGE = "com.vayunmathur.music"
-        const val MUSIC_SERVICE_CLASS = "com.vayunmathur.music.service.PlaybackService"
+        const val MUSIC_PACKAGE = "dev.astatin3.ma.music"
+        const val MUSIC_SERVICE_CLASS = "dev.astatin3.ma.music.service.PlaybackService"
     }
 }

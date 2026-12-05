@@ -1,0 +1,154 @@
+package dev.astatin3.ma.camera.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.vayunmathur.library.ui.IconBlur
+import com.vayunmathur.library.ui.IconContrast
+import com.vayunmathur.library.ui.IconIso
+import com.vayunmathur.library.ui.IconLightbulb
+import com.vayunmathur.library.ui.IconSunny
+import dev.astatin3.ma.camera.R
+import dev.astatin3.ma.camera.domain.isFidoDeepLink
+import dev.astatin3.ma.camera.domain.parseWifiQr
+import dev.astatin3.ma.camera.platform.CameraMode
+import dev.astatin3.ma.camera.platform.isZoomLockedTo1x
+
+@Composable
+internal fun CameraSettingsColumn(
+    activeSetting: CameraSetting?,
+    zoomRatio: Float,
+    availableZoomLevels: List<Pair<String, Float>>,
+    onZoomSelected: (Float) -> Unit,
+    // Live in-scrub zoom (no committed side effects); defaults to the
+    // committed callback for previews/tests without a live session.
+    onZoomLive: (Float) -> Unit = onZoomSelected,
+    iconRotation: Float = 0f,
+    zoomRange: Pair<Float, Float> =
+        (availableZoomLevels.minOfOrNull { it.second } ?: 1f) to
+            (availableZoomLevels.maxOfOrNull { it.second } ?: 1f),
+    exposureComp: Float,
+    onExposureComp: (Float) -> Unit,
+    shadows: Float,
+    onShadows: (Float) -> Unit,
+    warmth: Float,
+    onWarmth: (Float) -> Unit,
+    exposureTimeIndex: Int,
+    onExposureTimeIndex: (Int) -> Unit,
+    blurStrength: Float,
+    onBlurStrength: (Float) -> Unit,
+    manualIsoIndex: Int,
+    isoStops: List<Int>,
+    onManualIsoIndex: (Int) -> Unit,
+    cameraMode: CameraMode,
+    onSelectSetting: (CameraSetting?) -> Unit,
+    modifier: Modifier = Modifier,
+    qrResult: String? = null,
+    onDismissQr: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // FIDO and eSIM QR codes sit directly above the zoom bar: a single
+        // action button with the dismiss X inside it.
+        if (qrResult != null && onDismissQr != null) {
+            if (isFidoDeepLink(qrResult)) {
+                FidoQrCard(
+                    text = qrResult,
+                    onDismiss = onDismissQr,
+                    context = LocalContext.current,
+                )
+            } else if (isEsimActivationCode(qrResult)) {
+                EsimQrCard(
+                    text = qrResult,
+                    onDismiss = onDismissQr,
+                    context = LocalContext.current,
+                )
+            } else {
+                parseWifiQr(qrResult)?.let { wifiConfig ->
+                    WifiQrCard(
+                        config = wifiConfig,
+                        onDismiss = onDismissQr,
+                        context = LocalContext.current,
+                    )
+                }
+            }
+        }
+        // A pane the current mode does not offer (e.g. SHADOWS left open
+        // when switching PHOTO -> VIDEO) falls back to the zoom bar
+        // instead of rendering the stale slider; CameraScreenEffects also
+        // clears the stored pane so it does not resurrect on switching back.
+        val effectiveSetting = effectiveSettingForMode(activeSetting, cameraMode)
+        when (effectiveSetting) {
+            null -> {
+                // The single zoom surface, shown by default (no pane
+                // selected): zoom is not a config-row pane, so nothing
+                // else renders a second zoom bar above this one.
+                // Zoom-locked modes (PANORAMA/PHOTOSPHERE) show no zoom
+                // bar: it is a control that cannot take effect at the
+                // locked 1x, which is exactly the field-of-view change
+                // the lock forbids for stitch input. The stored zoom is
+                // left untouched, so leaving the mode restores it.
+                if (!cameraMode.isZoomLockedTo1x()) {
+                    ZoomBar(
+                        currentZoom = zoomRatio,
+                        zoomLevels = availableZoomLevels,
+                        onZoomSelected = onZoomSelected,
+                        onZoomLive = onZoomLive,
+                        zoomRange = zoomRange,
+                        iconRotation = iconRotation,
+                    )
+                }
+            }
+            CameraSetting.BRIGHTNESS -> HorizontalSettingSlider(
+                value = exposureComp,
+                onValueChange = onExposureComp,
+                icon = { m, c -> IconSunny(m, c) }
+            )
+            CameraSetting.SHADOWS -> HorizontalSettingSlider(
+                value = shadows,
+                onValueChange = onShadows,
+                icon = { m, c -> IconContrast(m, c) }
+            )
+            CameraSetting.WARMTH -> HorizontalSettingSlider(
+                value = warmth,
+                onValueChange = onWarmth,
+                icon = { m, c -> IconLightbulb(m, c) }
+            )
+            CameraSetting.EXPOSURE_TIME -> ExposureTimeBar(
+                selectedIndex = exposureTimeIndex,
+                onIndexChange = onExposureTimeIndex
+            )
+            CameraSetting.PORTRAIT_BLUR -> HorizontalSettingSlider(
+                value = blurStrength,
+                onValueChange = onBlurStrength,
+                icon = { m, c -> IconBlur(m, c) },
+                valueRange = 0f..1f,
+                displayValue = { "%.0f%%".format(it * 100) }
+            )
+            CameraSetting.ISO -> IsoBar(
+                selectedIndex = manualIsoIndex,
+                isoStops = isoStops,
+                onIndexChange = onManualIsoIndex
+            )
+        }
+
+        SettingsButtonRow(
+            activeSetting = effectiveSetting,
+            cameraMode = cameraMode,
+            onSelect = onSelectSetting,
+            iconRotation = iconRotation,
+        )
+    }
+}

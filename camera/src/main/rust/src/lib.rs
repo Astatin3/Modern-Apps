@@ -267,7 +267,7 @@ mod jni_bindings {
     use jni::Env;
     use jni_bridge::{jni_direct, jni_fn};
 
-    jni_direct! { Java_com_vayunmathur_camera_platform_StitchNative_newSession -> jlong; (_class: JClass<'l>, sphere: jboolean, focal_over_width: jfloat) {
+    jni_direct! { Java_dev_astatin3_ma_camera_platform_StitchNative_newSession -> jlong; (_class: JClass<'l>, sphere: jboolean, focal_over_width: jfloat) {
         let h = next_handle();
         registry().lock().unwrap().insert(
             h,
@@ -282,7 +282,7 @@ mod jni_bindings {
         h
     } }
 
-    jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_addFrame; (_class: JClass<'l>, handle: jlong, jpeg: JByteArray<'l>, yaw: jfloat, pitch: jfloat, _roll: jfloat) |env| {
+    jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_addFrame; (_class: JClass<'l>, handle: jlong, jpeg: JByteArray<'l>, yaw: jfloat, pitch: jfloat, _roll: jfloat) |env| {
         let bytes = match env.convert_byte_array(&jpeg) {
             Ok(b) => b,
             Err(_) => return Ok(()),
@@ -298,15 +298,15 @@ mod jni_bindings {
         Ok(())
     } }
 
-    jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_stitch -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
+    jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_stitch -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
         Ok(run_and_return(env, handle, true))
     } }
 
-    jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_merge -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
+    jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_merge -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
         Ok(run_and_return(env, handle, false))
     } }
 
-    jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_estimate -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
+    jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_estimate -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
         let null = std::ptr::null_mut();
         let session = match registry().lock().unwrap().get_mut(&handle) {
             Some(s) => Session {
@@ -337,13 +337,13 @@ mod jni_bindings {
 
     // --- Lossless night path: RGBA frames without double JPEG ---
 
-    jni_direct! { Java_com_vayunmathur_camera_platform_StitchNative_newNightSession -> jlong; (_class: JClass<'l>) {
+    jni_direct! { Java_dev_astatin3_ma_camera_platform_StitchNative_newNightSession -> jlong; (_class: JClass<'l>) {
         let h = next_handle();
         night_registry().lock().unwrap().insert(h, Vec::new());
         h
     } }
 
-    jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_addNightRgbaFrame; (_class: JClass<'l>, handle: jlong, rgba: JByteArray<'l>, width: jint, height: jint) |env| {
+    jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_addNightRgbaFrame; (_class: JClass<'l>, handle: jlong, rgba: JByteArray<'l>, width: jint, height: jint) |env| {
         let w = width as usize;
         let h = height as usize;
         if w == 0 || h == 0 || w > 20000 || h > 20000 {
@@ -363,7 +363,7 @@ mod jni_bindings {
         Ok(())
     } }
 
-    jni_fn! { Java_com_vayunmathur_camera_platform_StitchNative_mergeNight -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
+    jni_fn! { Java_dev_astatin3_ma_camera_platform_StitchNative_mergeNight -> jbyteArray; (_class: JClass<'l>, handle: jlong) |env| {
         let null = std::ptr::null_mut();
         let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             do_merge_night_rgba(handle)
@@ -378,12 +378,12 @@ mod jni_bindings {
         }
     } }
 
-    jni_direct! { Java_com_vayunmathur_camera_platform_StitchNative_freeNight; (_class: JClass<'l>, handle: jlong) {
+    jni_direct! { Java_dev_astatin3_ma_camera_platform_StitchNative_freeNight; (_class: JClass<'l>, handle: jlong) {
         night_registry().lock().unwrap().remove(&handle);
         registry().lock().unwrap().remove(&handle);
     } }
 
-    jni_direct! { Java_com_vayunmathur_camera_platform_StitchNative_free; (_class: JClass<'l>, handle: jlong) {
+    jni_direct! { Java_dev_astatin3_ma_camera_platform_StitchNative_free; (_class: JClass<'l>, handle: jlong) {
         registry().lock().unwrap().remove(&handle);
         night_registry().lock().unwrap().remove(&handle);
     } }
