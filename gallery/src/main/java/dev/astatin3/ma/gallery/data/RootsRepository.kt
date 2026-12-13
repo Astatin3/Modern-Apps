@@ -16,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 
 /** A library folder with its item count and a few cover ids. */
 data class Folder(
@@ -26,10 +25,19 @@ data class Folder(
     val coverIds: List<String>,
 )
 
+/** A user-created folder whose membership is chosen by hand. */
+data class UserFolder(
+    val id: String,
+    val name: String,
+    val count: Int,
+    val coverIds: List<String>,
+)
+
 /** One immutable library view: folders plus their items. */
 data class GallerySnapshot(
     val folders: List<Folder>,
     val items: List<GalleryItem>,
+    val userFolders: List<UserFolder> = emptyList(),
 )
 
 /**
@@ -37,8 +45,8 @@ data class GallerySnapshot(
  *
  * The SAF walk only notices `mgal` sidecars and burst directory membership;
  * it never opens bitmaps. MediaStore supplies flat stills and videos. Folders
- * are ordered `DCIM/Camera` first, then alphabetically; user folders granted
- * through [GalleryRepository] but currently empty are appended.
+ * are ordered `DCIM/Camera` first, then alphabetically; user folders and their
+ * manual membership are reported separately.
  */
 class RootsRepository(
     context: Context,
@@ -48,20 +56,32 @@ class RootsRepository(
 ) {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
 
-    /** Re-emits whenever the SAF grants, DB covers, or user folders change. */
+    /** Re-emits whenever the SAF grants, DB covers, user folders, or membership change. */
     val snapshots: Flow<GallerySnapshot> =
         combine(
             prefs.treeUris,
             repository.itemCovers,
             repository.userFolders,
-        ) { trees, covers, userFolders -> Triple(trees, covers, userFolders) }
-            .map { (trees, covers, userFolders) -> discover(trees, covers, userFolders) }
-            .flowOn(Dispatchers.IO)
+            repository.userFolderEntries,
+        ) { trees, covers, userFolders, entries ->
+            discover(trees, covers, userFolders, entries)
+        }.flowOn(Dispatchers.IO)
+
+    /** Items currently in the manual user folder [folderId], newest first. */
+    fun userFolderItems(folderId: String): Flow<List<GalleryItem>> =
+        combine(repository.entries(folderId), snapshots) { entries, snapshot ->
+            val byId = snapshot.items.associateBy { it.id }
+            entries
+                .mapNotNull { byId[it.documentId] }
+                .distinctBy { it.id }
+                .sortedByDescending { it.dateTakenMs }
+        }
 
     private suspend fun discover(
         trees: Set<String>,
         covers: List<ItemCoverEntity>,
         userFolders: List<UserFolderEntity>,
+        entries: List<UserFolderEntryEntity>,
     ): GallerySnapshot {
         val coverByDocument = covers.associateBy { it.documentId }
         val treeUris = trees.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
@@ -89,7 +109,11 @@ class RootsRepository(
                 .distinctBy { it.id }
                 .map { withCover(it, coverByDocument[it.id]) }
                 .sortedByDescending { it.dateTakenMs }
-        return GallerySnapshot(folders(items, userFolders), items)
+        return GallerySnapshot(
+            folders = folders(items),
+            items = items,
+            userFolders = userFolderSummaries(items, userFolders, entries),
+        )
     }
 
     private fun primaryRoots(trees: List<Uri>): Set<String> =
@@ -118,10 +142,7 @@ class RootsRepository(
                 }
         }
 
-    private fun folders(
-        items: List<GalleryItem>,
-        userFolders: List<UserFolderEntity>,
-    ): List<Folder> {
+    private fun folders(items: List<GalleryItem>): List<Folder> {
         val discovered =
             items.groupBy { it.folderPath }.map { (path, rows) ->
                 val ordered = rows.sortedByDescending { it.dateTakenMs }
@@ -132,22 +153,32 @@ class RootsRepository(
                     coverIds = ordered.take(COVER_LIMIT).map { it.id },
                 )
             }
-        val base =
-            discovered.sortedWith(
-                compareBy({ if (it.path == CAMERA_PATH) 0 else 1 }, { it.path }),
+        return discovered.sortedWith(
+            compareBy({ if (it.path == CAMERA_PATH) 0 else 1 }, { it.path }),
+        )
+    }
+
+    private fun userFolderSummaries(
+        items: List<GalleryItem>,
+        userFolders: List<UserFolderEntity>,
+        entries: List<UserFolderEntryEntity>,
+    ): List<UserFolder> {
+        val byId = items.associateBy { it.id }
+        val entriesByFolder = entries.groupBy { it.folderId }
+        return userFolders.map { entity ->
+            val members =
+                entriesByFolder[entity.id]
+                    .orEmpty()
+                    .mapNotNull { byId[it.documentId] }
+                    .distinctBy { it.id }
+                    .sortedByDescending { it.dateTakenMs }
+            UserFolder(
+                id = entity.id,
+                name = entity.name,
+                count = members.size,
+                coverIds = members.take(COVER_LIMIT).map { it.id },
             )
-        val present = base.mapTo(HashSet()) { it.path }
-        val appended =
-            userFolders.mapNotNull { entity ->
-                val treeUri = runCatching { Uri.parse(entity.id) }.getOrNull() ?: return@mapNotNull null
-                val path = treeBasePath(treeUri)
-                if (path in present || !present.add(path)) {
-                    null
-                } else {
-                    Folder(path = path, name = entity.name, count = 0, coverIds = emptyList())
-                }
-            }
-        return base + appended
+        }
     }
 
     private fun nameOf(path: String): String =

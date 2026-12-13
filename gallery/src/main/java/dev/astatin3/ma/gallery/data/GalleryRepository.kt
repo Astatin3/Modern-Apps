@@ -3,6 +3,7 @@ package dev.astatin3.ma.gallery.data
 import android.content.Context
 import com.vayunmathur.library.room.RoomRepository
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
 /**
  * The single owner of [GalleryDatabase].
@@ -33,6 +34,54 @@ class GalleryRepository private constructor(
 
     /** Entries belonging to [folderId]. */
     fun entries(folderId: String): Flow<List<UserFolderEntryEntity>> = db.galleryDao().entriesFlow(folderId)
+
+    /** Every manual folder membership, oldest first. */
+    val userFolderEntries: Flow<List<UserFolderEntryEntity>> get() = db.galleryDao().allEntriesFlow()
+
+    /** Creates a folder with a generated id and returns it. */
+    suspend fun createFolder(name: String): String {
+        val id = UUID.randomUUID().toString()
+        db.galleryDao().upsertUserFolder(
+            UserFolderEntity(
+                id = id,
+                name = name.trim(),
+                createdAtMs = System.currentTimeMillis(),
+            ),
+        )
+        return id
+    }
+
+    /** Renames the user folder [id]; an unknown id is ignored. */
+    suspend fun renameFolder(
+        id: String,
+        name: String,
+    ) {
+        val folder = db.galleryDao().userFolder(id) ?: return
+        db.galleryDao().upsertUserFolder(folder.copy(name = name.trim()))
+    }
+
+    /** Deletes the user folder [id] together with its membership rows. */
+    suspend fun deleteFolder(id: String) {
+        db.galleryDao().deleteEntriesForFolder(id)
+        db.galleryDao().deleteUserFolder(id)
+    }
+
+    /** Adds every id in [ids] to [folderId], replacing an existing membership. */
+    suspend fun addToFolder(
+        folderId: String,
+        ids: List<String>,
+    ) {
+        val now = System.currentTimeMillis()
+        for (id in ids.distinct()) {
+            db.galleryDao().upsertEntry(UserFolderEntryEntity(folderId, id, now))
+        }
+    }
+
+    /** Removes one membership from [folderId]. */
+    suspend fun removeFromFolder(
+        folderId: String,
+        id: String,
+    ) = db.galleryDao().deleteEntry(folderId, id)
 
     /** Adds or replaces a document membership. */
     suspend fun addEntry(entry: UserFolderEntryEntity) = db.galleryDao().upsertEntry(entry)
