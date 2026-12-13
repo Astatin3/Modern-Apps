@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Gallery</string>
+
+    <!-- Bottom nav: Library tab. Noun. -->
+    <string name="tab_library">Library</string>
+    <!-- Bottom nav: Folders tab. Noun. -->
+    <string name="tab_folders">Folders</string>
+    <!-- Bottom nav: Search tab. Noun. -->
+    <string name="tab_search">Search</string>
+
+    <string name="empty_library_title">No photos yet</string>
+    <string name="empty_library_message">Photos and videos in DCIM will appear here.</string>
+    <string name="empty_folders_title">No folders</string>
+    <string name="empty_folders_message">Folders that contain photos will appear here.</string>
+    <string name="search_idle_title">Search your library</string>
+    <string name="search_idle_message">Find photos and videos by name.</string>
+    <string name="search_empty_title">No results</string>
+    <!-- Search results empty state. %1$s = the typed query -->
+    <string name="search_empty_message">Nothing matches \"%1$s\".</string>
+</resources>

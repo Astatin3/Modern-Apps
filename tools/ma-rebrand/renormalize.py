@@ -16,7 +16,7 @@ import sys
 
 APPS = ("music", "camera")
 OLD_PKG, NEW_PKG = "com.vayunmathur", "dev.astatin3.ma"
-TEXT_SCOPES = ["music", "camera", "auto", "docs/structure/exceptions.tsv"]
+TEXT_SCOPES = ["music", "camera", "gallery", "auto", "docs/structure/exceptions.tsv"]
 SKIP_DIR_NAMES = {"build", ".gradle", ".kotlin", ".cxx", "target", ".idea"}
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
