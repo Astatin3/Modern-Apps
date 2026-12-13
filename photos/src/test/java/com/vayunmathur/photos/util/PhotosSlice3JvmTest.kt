@@ -15,7 +15,9 @@ import com.vayunmathur.photos.data.PanoData
 import com.vayunmathur.photos.data.parseOcrLayout
 import com.vayunmathur.photos.data.toJson
 import com.vayunmathur.photos.domain.MotionPhotoXmp
+import com.vayunmathur.photos.platform.MotionPhotoVideo
 import com.vayunmathur.photos.ui.imageFitTransform
+import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -144,6 +146,39 @@ class PhotosSlice3JvmTest {
         assertNull(MotionPhotoXmp.parseMicroVideoOffset("""<rdf:Description GCamera:MicroVideo="1" GCamera:MicroVideoOffset="0"/>"""))
         assertNull(MotionPhotoXmp.parseMicroVideoOffset("""<rdf:Description GCamera:MicroVideo="1" GCamera:MicroVideoOffset="-7"/>"""))
         assertNull(MotionPhotoXmp.parseMicroVideoOffset("""<rdf:Description GCamera:MicroVideo="1" GCamera:MicroVideoOffset="abc"/>"""))
+    }
+
+    @Test
+    fun motionPhotoClipComesFromTheTrailerNotTheStartRelativeSlice() {
+        // Writer layout: JPEG bytes followed by the MP4 trailer, with
+        // MicroVideoOffset equal to the trailer's length (see
+        // MotionPhotoWriter). The clip is the last `offset` bytes.
+        val jpeg = ByteArray(100) { it.toByte() }
+        val trailer = ByteArray(50) { (200 - it).toByte() }
+        val file = jpeg + trailer
+        val extracted = ByteArrayOutputStream()
+
+        assertTrue(
+            MotionPhotoVideo.copyMotionClip(
+                file.inputStream(), file.size.toLong(), trailer.size.toLong(), extracted,
+            )
+        )
+        assertTrue(extracted.toByteArray().contentEquals(trailer), "extracted bytes must be the trailer")
+
+        // Regression guard: the old code skipped `offset` bytes from the start
+        // and copied to EOF, which slices inside the JPEG instead of the clip.
+        val oldStartRelative = file.copyOfRange(trailer.size, file.size)
+        assertFalse(oldStartRelative.contentEquals(extracted.toByteArray()))
+    }
+
+    @Test
+    fun motionPhotoClipRejectsAnOffsetOutsideTheFile() {
+        val file = ByteArray(20)
+        assertFalse(MotionPhotoVideo.copyMotionClip(file.inputStream(), 20L, 20L, ByteArrayOutputStream()))
+        assertFalse(MotionPhotoVideo.copyMotionClip(file.inputStream(), 20L, 21L, ByteArrayOutputStream()))
+        assertFalse(MotionPhotoVideo.copyMotionClip(file.inputStream(), 20L, 0L, ByteArrayOutputStream()))
+        // Unknown length (content resolver could not report it) means no clip.
+        assertFalse(MotionPhotoVideo.copyMotionClip(file.inputStream(), -1L, 5L, ByteArrayOutputStream()))
     }
 
     // ---- PanoXmpParser ----
