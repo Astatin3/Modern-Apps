@@ -1,8 +1,9 @@
 package dev.astatin3.ma.camera.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,9 +15,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.vayunmathur.library.util.NavBackStack
 import com.vayunmathur.library.util.NavKey
+import dev.astatin3.ma.camera.data.setMotionPhotoDuration
 import dev.astatin3.ma.camera.platform.CameraViewModel
 import dev.astatin3.ma.camera.platform.MotionPhotoDuration
+import dev.astatin3.ma.camera.platform.motionPhotoEligible
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.Serializable
@@ -152,7 +156,7 @@ class CameraCovC2SettingsTest {
         assertEquals(MotionPhotoDuration.OFF, duration)
     }
 
-    @Test fun motionPhotoDropdownDisabledShowingOffWhenAvifBlocks() {
+    @Test fun motionPhotoAvifKeepsStoredDurationAndOffSelectable() {
         var duration = MotionPhotoDuration.THREE
         rule.setContent {
             CameraPostProcessingSettings(
@@ -163,12 +167,54 @@ class CameraCovC2SettingsTest {
                 onMotionDurationChange = { duration = it },
             )
         }
-        rule.onNodeWithText(
-            str(dev.astatin3.ma.camera.R.string.settings_motion_photo_requires_jpeg)
-        ).assertIsDisplayed()
-        // Honest forced Off: the disabled button shows Off, stored value kept.
+        // The control shows the stored value, not a fabricated Off, and stays usable.
+        rule.onNodeWithText("3 seconds", substring = true)
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        rule.waitForIdle()
         rule.onNodeWithText(str(dev.astatin3.ma.camera.R.string.settings_motion_photo_off))
-            .assertIsNotEnabled()
-        assertEquals(MotionPhotoDuration.THREE, duration, "AVIF block must not rewrite the stored setting")
+            .performClick()
+        assertEquals(MotionPhotoDuration.OFF, duration)
+    }
+
+    @Test fun motionPhotoAvifDisablesClipLengths() {
+        var duration = MotionPhotoDuration.THREE
+        rule.setContent {
+            CameraPostProcessingSettings(
+                noiseReductionEnabled = true, edgeSharpeningEnabled = true,
+                motionPhotoDuration = duration,
+                motionPhotoBlockedByAvif = true,
+                onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
+                onMotionDurationChange = { duration = it },
+            )
+        }
+        rule.onNodeWithText("3 seconds", substring = true).performClick()
+        rule.waitForIdle()
+        // Off stays available; every clip length is disabled.
+        rule.onNode(hasText("1 second") and isNotEnabled()).assertExists()
+        rule.onNode(hasText("3 seconds") and isNotEnabled()).assertExists()
+        rule.onNode(hasText("5 seconds") and isNotEnabled()).assertExists()
+        assertEquals(MotionPhotoDuration.THREE, duration, "disabled entries must not alter the setting")
+    }
+
+    @Test fun motionPhotoOffShownAndCapturePathOffOnJpeg() {
+        rule.setContent {
+            CameraPostProcessingSettings(
+                noiseReductionEnabled = true, edgeSharpeningEnabled = true,
+                motionPhotoDuration = MotionPhotoDuration.OFF,
+                motionPhotoBlockedByAvif = false,
+                onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
+                onMotionDurationChange = {},
+            )
+        }
+        rule.onNodeWithText(str(dev.astatin3.ma.camera.R.string.settings_motion_photo_off))
+            .assertIsDisplayed()
+            .assertIsEnabled()
+
+        val viewModel = vm()
+        assertTrue(viewModel.motionPhotoEligible(), "default 3s setting must be motion-eligible")
+        viewModel.setMotionPhotoDuration(MotionPhotoDuration.OFF)
+        assertFalse(viewModel.motionPhotoEligible(), "stored Off must report motion capture off")
     }
 }

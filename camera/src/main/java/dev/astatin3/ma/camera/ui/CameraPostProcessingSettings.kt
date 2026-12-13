@@ -33,9 +33,10 @@ import dev.astatin3.ma.camera.platform.MotionPhotoDuration
  * change callbacks.
  *
  * [motionPhotoBlockedByAvif] is an effective AVIF selection: a Motion Photo is
- * a JPEG with an MP4 trailer, so the dropdown renders disabled showing the
- * forced Off state with that reason (its stored value is kept) and captures
- * stay plain stills.
+ * a JPEG with an MP4 trailer, so the clip lengths render disabled with that
+ * reason while Off stays selectable. The control always shows the stored
+ * choice (a duration selected under AVIF stays visible, marked inactive), and
+ * captures stay plain stills.
  */
 @Composable
 fun CameraPostProcessingSettings(
@@ -69,13 +70,8 @@ fun CameraPostProcessingSettings(
             // Built from [OutlinedButton] + [DropdownMenu] like the codec/audio pickers
             // in SettingsPage, rather than the library's `ExposedDropdownMenu` wrapper,
             // which currently recurses into itself.
-            // AVIF forces Off honestly: the button shows Off while blocked
-            // (the stored choice is kept and returns when JPEG is selected).
-            val displayed = if (motionPhotoBlockedByAvif) {
-                MotionPhotoDuration.OFF
-            } else {
-                motionPhotoDuration
-            }
+            // Off is always selectable; an effective AVIF selection only disables the
+            // clip lengths, and the control still shows the stored choice honestly.
             var motionExpanded by remember { mutableStateOf(false) }
             Box(
                 modifier = Modifier
@@ -84,11 +80,10 @@ fun CameraPostProcessingSettings(
             ) {
                 OutlinedButton(
                     onClick = { motionExpanded = true },
-                    enabled = !motionPhotoBlockedByAvif,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        motionSettingLabel(displayed),
+                        motionSettingLabel(motionPhotoDuration),
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Start,
                         maxLines = 1,
@@ -102,7 +97,8 @@ fun CameraPostProcessingSettings(
                 ) {
                     MotionPhotoDuration.entries.forEach { duration ->
                         SelectableDropdownMenuItem(
-                            selected = duration == displayed,
+                            selected = duration == motionPhotoDuration,
+                            enabled = !motionPhotoBlockedByAvif || duration == MotionPhotoDuration.OFF,
                             onClick = {
                                 onMotionDurationChange(duration)
                                 motionExpanded = false
@@ -117,7 +113,13 @@ fun CameraPostProcessingSettings(
             }
             if (motionPhotoBlockedByAvif) {
                 Text(
-                    stringResource(R.string.settings_motion_photo_requires_jpeg),
+                    stringResource(
+                        if (motionPhotoDuration.isEnabled) {
+                            R.string.settings_motion_photo_inactive_avif
+                        } else {
+                            R.string.settings_motion_photo_requires_jpeg
+                        }
+                    ),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
