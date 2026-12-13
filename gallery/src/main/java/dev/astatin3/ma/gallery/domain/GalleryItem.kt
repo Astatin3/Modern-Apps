@@ -1,0 +1,24 @@
+package dev.astatin3.ma.gallery.domain
+
+/** What an entry in the library actually is. */
+enum class Kind { STILL, VIDEO, MOTION, BURST }
+
+/**
+ * One item in the gallery library.
+ *
+ * [id] is an opaque media/document id string (a MediaStore id or a SAF document
+ * URI), never an `android.net.Uri` — this model stays platform-free. Burst
+ * directories are represented by their directory id, with [frameCount] set and
+ * [coverMs] carrying the chosen frame index (0 when nothing was chosen).
+ */
+data class GalleryItem(
+    val id: String,
+    val folderPath: String,
+    val name: String,
+    val kind: Kind,
+    val sizeBytes: Long,
+    val dateTakenMs: Long,
+    val durationMs: Long?,
+    val coverMs: Long?,
+    val frameCount: Int?,
+)
