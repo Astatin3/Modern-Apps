@@ -15,7 +15,6 @@ private const val PHONE = "spec:width=411dp,height=891dp,dpi=420"
  * the screenshot engine does not collect it.
  */
 class GalleryMetadataPreviews {
-
     @PreviewTest
     @Preview(name = "1-gallery", device = PHONE, group = "phone", showSystemUi = true)
     @Composable

@@ -5,15 +5,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.vayunmathur.library.ui.DynamicTheme
-import kotlin.test.Test
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.test.Test
 
 /** Compose coverage for the gallery tab shell. */
 @RunWith(RobolectricTestRunner::class)
 class GalleryTabsScreenTest {
-
     @get:Rule
     val composeRule = createComposeRule()
 

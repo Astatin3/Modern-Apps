@@ -30,20 +30,22 @@ fun GalleryTabsScreen() {
     var query by rememberSaveable { mutableStateOf("") }
 
     AppScaffold(
-        title = when (selectedTab) {
-            GalleryTab.LIBRARY -> stringResource(R.string.tab_library)
-            GalleryTab.FOLDERS -> stringResource(R.string.tab_folders)
-            GalleryTab.SEARCH -> stringResource(R.string.tab_search)
-        },
-        search = if (selectedTab == GalleryTab.SEARCH) {
-            ScaffoldSearch(
-                query = query,
-                onQueryChange = { query = it },
-                placeholder = stringResource(R.string.tab_search),
-            )
-        } else {
-            null
-        },
+        title =
+            when (selectedTab) {
+                GalleryTab.LIBRARY -> stringResource(R.string.tab_library)
+                GalleryTab.FOLDERS -> stringResource(R.string.tab_folders)
+                GalleryTab.SEARCH -> stringResource(R.string.tab_search)
+            },
+        search =
+            if (selectedTab == GalleryTab.SEARCH) {
+                ScaffoldSearch(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = stringResource(R.string.tab_search),
+                )
+            } else {
+                null
+            },
         bottomBar = {
             BottomNavBar {
                 BottomNavBarItem(

@@ -43,5 +43,7 @@ _Install: ./install gallery (dev by default)._
 ./gradlew :gallery:compileDevKotlin
 ./gradlew :gallery:lint
 ./gradlew :gallery:testDevUnitTest
-./gradlew :gallery:checkMetadata
+./gradlew checkMetadata
 ```
+`checkMetadata` is a root task (there is no module-scoped one); it validates every app's
+store listing and also reports the pre-existing `news.md` / `watch.md` problems.

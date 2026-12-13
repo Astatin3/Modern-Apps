@@ -11,7 +11,10 @@ import dev.astatin3.ma.gallery.R
  * search field renders in its top bar; this screen only reports the empty result set.
  */
 @Composable
-fun SearchScreen(query: String, modifier: Modifier = Modifier) {
+fun SearchScreen(
+    query: String,
+    modifier: Modifier = Modifier,
+) {
     if (query.isBlank()) {
         EmptyState(
             title = stringResource(R.string.search_idle_title),
