@@ -13,17 +13,20 @@ _Install: ./install gallery (dev by default)._
 ## Overview
 **Purpose:** An offline gallery for the user's own photos and videos, with motion photos and bursts kept as single items and optional sidecar metadata written next to the files.
 **Key features:**
-- Library, folder and search tabs over local media
+- Library, folder and search tabs over local media, with All/Months/Years grouping
+- Filesystem folders plus manual user folders (create, rename, delete, add/remove items)
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
 - No network permission at all
-**Architecture / data-flow:** `MainActivity` → `Navigation` (`Route.Gallery`) → `ui/GalleryTabsScreen` (tab state + `AppScaffold`) → `ui/LibraryScreen` / `ui/FoldersScreen` / `ui/SearchScreen`. The `data`/`domain` slices own discovery, the `mgal` format and the Room index; the tabs stay placeholders until the `platform` slice wires them to a snapshot flow.
+**Architecture / data-flow:** `MainActivity` → `Navigation` (`Route.Gallery` plus detail/dialog leaves) → `ui/GalleryTabsScreen` (tab state + `AppScaffold`) → `ui/LibraryScreen` / `ui/FoldersScreen` / `ui/SearchScreen`. `Navigation` owns `RootsRepository.snapshots`, `GalleryPrefs.grouping` and the user-folder repository calls; the tab screens are stateless and take snapshot data plus callbacks. Folder detail screens own their `AppScaffold`; dialogs are `DialogPage` routes with composables under `ui/dialogs/`.
 **Entry points + reading order:** `Route` → `MainActivity.kt` → `Navigation.kt` → `ui/GalleryTabsScreen.kt` → `ui/LibraryScreen.kt`.
 **Gotchas:**
-- Tabs are internal `GalleryTab` state, not nav routes; only `Route.Gallery` exists, so adding a screen means adding a route plus its `@Preview` capture (`RouteScreenshotCoverage`)
+- Tabs are internal `GalleryTab` state, not nav routes. `Route` leaves are `FolderDetail`, `UserFolderDetail`, `PickItems`, `CreateFolder`, `RenameFolder`, `DeleteFolder`, `RemoveItem`; each needs a matching `@Preview` capture (`RouteScreenshotCoverage`)
+- Previews cannot decode MediaStore ids, so every screen takes a `thumbnail` slot; the previews pass a deterministic gradient instead of `MediaThumbnail`
 - `FORMAT.md` is the authoritative on-disk format spec (`mgal` v1); check it before adding media parsing
 - The manifest removes `INTERNET` / `ACCESS_NETWORK_STATE` that `:library:image` / `:library:network` merge in — do not re-add them
 - Search goes through the scaffold's `search = ScaffoldSearch(...)` on the Search tab; never a standalone search field
+- User-folder membership lives in `UserFolderEntryEntity`; `RootsRepository` joins it with the discovered snapshot (`userFolders` on `GallerySnapshot`, `userFolderItems(id)`)
 
 ## Key files
 ### Root — entry + navigation
@@ -37,7 +40,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/data/GalleryRepository.kt — the one `RoomRepository` owner
 - dev/astatin3/ma/gallery/data/MediaStoreSource.kt — flat stills/videos + burst folders
 - dev/astatin3/ma/gallery/data/SidecarStore.kt — SAF sidecar reads and patched cover writes
-- dev/astatin3/ma/gallery/data/RootsRepository.kt — snapshot flow (MediaStore + metadata-only SAF walk)
+- dev/astatin3/ma/gallery/data/RootsRepository.kt — snapshot flow (MediaStore + metadata-only SAF walk) plus user-folder summaries and membership items
 ### domain/ — pure Kotlin
 - dev/astatin3/ma/gallery/domain/GalleryItem.kt — item model + `Kind`
 - dev/astatin3/ma/gallery/domain/ClipOffset.kt — trailer-length clip start
@@ -46,13 +49,20 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/domain/BurstSidecar.kt — `mgal.burst` parse/patch
 - dev/astatin3/ma/gallery/domain/LibraryGrouping.kt — day/month/year sections
 - dev/astatin3/ma/gallery/domain/CoverPolicy.kt — cover priority + clamp
-### ui/ — tab shell + placeholders
-- dev/astatin3/ma/gallery/ui/GalleryTabsScreen.kt — tab state, title/search/bottom bar, content switch
-- dev/astatin3/ma/gallery/ui/LibraryScreen.kt — library empty state
-- dev/astatin3/ma/gallery/ui/FoldersScreen.kt — folders empty state
-- dev/astatin3/ma/gallery/ui/SearchScreen.kt — search results empty state
+### ui/ — tab shell, grids, folders and dialogs
+- dev/astatin3/ma/gallery/ui/GalleryTabsScreen.kt — tab state, title/search/FAB/bottom bar, content switch
+- dev/astatin3/ma/gallery/ui/LibraryScreen.kt — grouped three-column grid + All/Months/Years control
+- dev/astatin3/ma/gallery/ui/LibrarySectionHeader.kt — day/month/year headings (Today/Yesterday)
+- dev/astatin3/ma/gallery/ui/MediaGridCell.kt — square cell, duration/LIVE pills, picker checkbox
+- dev/astatin3/ma/gallery/ui/MediaThumbnail.kt — default `AsyncImage` cover
+- dev/astatin3/ma/gallery/ui/FoldersScreen.kt — filesystem rows + My folders section
+- dev/astatin3/ma/gallery/ui/FolderRow.kt — cover mosaic, count, long-press menu
+- dev/astatin3/ma/gallery/ui/FolderDetailScreen.kt — day-grouped folder items, optional add/remove
+- dev/astatin3/ma/gallery/ui/PickItemsScreen.kt — checkbox picker over the library
+- dev/astatin3/ma/gallery/ui/SearchScreen.kt — name/folder/date search results
+- dev/astatin3/ma/gallery/ui/dialogs/ — create/rename/delete folder and remove-item dialogs
 ### Screenshot previews
-- gallery/src/screenshotTest/kotlin/dev/astatin3/ma/gallery/ui/GalleryMetadataPreviews.kt — `1-gallery` capture
+- gallery/src/screenshotTest/kotlin/dev/astatin3/ma/gallery/ui/GalleryMetadataPreviews.kt — `1-gallery` … `10-search` captures
 
 ## Verify (this module only)
 ```

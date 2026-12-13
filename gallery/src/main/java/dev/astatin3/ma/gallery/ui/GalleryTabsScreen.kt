@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.vayunmathur.library.ui.AppScaffold
+import com.vayunmathur.library.ui.FloatingActionButton
+import com.vayunmathur.library.ui.IconAdd
 import com.vayunmathur.library.ui.IconFolder
 import com.vayunmathur.library.ui.IconPhotoLibrary
 import com.vayunmathur.library.ui.IconSearch
@@ -16,18 +18,44 @@ import com.vayunmathur.library.ui.ScaffoldSearch
 import com.vayunmathur.library.util.BottomNavBar
 import com.vayunmathur.library.util.BottomNavBarItem
 import dev.astatin3.ma.gallery.R
+import dev.astatin3.ma.gallery.data.GallerySnapshot
+import dev.astatin3.ma.gallery.domain.GalleryItem
+import dev.astatin3.ma.gallery.domain.Grouping
 
 /** The three tabs of the gallery shell. Internal state, not navigation destinations. */
-private enum class GalleryTab { LIBRARY, FOLDERS, SEARCH }
+enum class GalleryTab { LIBRARY, FOLDERS, SEARCH }
 
 /**
- * The gallery shell: one scaffold whose title, search field and content follow the
- * selected tab, with the tab bar in the scaffold's bottom slot.
+ * The gallery shell: one scaffold whose title, search field, content and FAB
+ * follow the selected tab, with the tab bar in the scaffold's bottom slot.
+ *
+ * The tabs themselves are stateless views over [snapshot]; navigation to a
+ * folder, picker, or dialog leaves the shell and is owned by the caller.
+ * [initialTab] and [initialQuery] exist so previews can open any tab.
  */
 @Composable
-fun GalleryTabsScreen() {
-    var selectedTab by rememberSaveable { mutableStateOf(GalleryTab.LIBRARY) }
-    var query by rememberSaveable { mutableStateOf("") }
+fun GalleryTabsScreen(
+    snapshot: GallerySnapshot,
+    grouping: Grouping,
+    todayMs: Long,
+    zoneOffsetSeconds: Int,
+    onGroupingChange: (Grouping) -> Unit,
+    onOpenItem: (String) -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onOpenUserFolder: (String) -> Unit,
+    onCreateFolder: () -> Unit,
+    onRenameUserFolder: (String) -> Unit,
+    onDeleteUserFolder: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    isRefreshing: Boolean = false,
+    initialTab: GalleryTab = GalleryTab.LIBRARY,
+    initialQuery: String = "",
+    thumbnail: @Composable (GalleryItem, Modifier) -> Unit = { item, tile ->
+        MediaThumbnail(item, tile)
+    },
+) {
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
 
     AppScaffold(
         title =
@@ -36,6 +64,8 @@ fun GalleryTabsScreen() {
                 GalleryTab.FOLDERS -> stringResource(R.string.tab_folders)
                 GalleryTab.SEARCH -> stringResource(R.string.tab_search)
             },
+        modifier = modifier,
+        isRefreshing = isRefreshing,
         search =
             if (selectedTab == GalleryTab.SEARCH) {
                 ScaffoldSearch(
@@ -46,6 +76,13 @@ fun GalleryTabsScreen() {
             } else {
                 null
             },
+        floatingActionButton = {
+            if (selectedTab == GalleryTab.FOLDERS) {
+                FloatingActionButton(onClick = onCreateFolder) {
+                    IconAdd()
+                }
+            }
+        },
         bottomBar = {
             BottomNavBar {
                 BottomNavBarItem(
@@ -70,9 +107,39 @@ fun GalleryTabsScreen() {
         },
     ) { padding ->
         when (selectedTab) {
-            GalleryTab.LIBRARY -> LibraryScreen(Modifier.padding(padding))
-            GalleryTab.FOLDERS -> FoldersScreen(Modifier.padding(padding))
-            GalleryTab.SEARCH -> SearchScreen(query = query, modifier = Modifier.padding(padding))
+            GalleryTab.LIBRARY ->
+                LibraryScreen(
+                    libraryItems = snapshot.items,
+                    grouping = grouping,
+                    onGroupingChange = onGroupingChange,
+                    onOpenItem = onOpenItem,
+                    todayMs = todayMs,
+                    zoneOffsetSeconds = zoneOffsetSeconds,
+                    modifier = Modifier.padding(padding),
+                    isRefreshing = isRefreshing,
+                    thumbnail = thumbnail,
+                )
+            GalleryTab.FOLDERS ->
+                FoldersScreen(
+                    snapshot = snapshot,
+                    onOpenFolder = onOpenFolder,
+                    onOpenUserFolder = onOpenUserFolder,
+                    onRenameUserFolder = onRenameUserFolder,
+                    onDeleteUserFolder = onDeleteUserFolder,
+                    modifier = Modifier.padding(padding),
+                    isRefreshing = isRefreshing,
+                    thumbnail = thumbnail,
+                )
+            GalleryTab.SEARCH ->
+                SearchScreen(
+                    query = query,
+                    searchItems = snapshot.items,
+                    onOpenItem = onOpenItem,
+                    zoneOffsetSeconds = zoneOffsetSeconds,
+                    modifier = Modifier.padding(padding),
+                    isRefreshing = isRefreshing,
+                    thumbnail = thumbnail,
+                )
         }
     }
 }

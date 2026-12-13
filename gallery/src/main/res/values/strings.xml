@@ -9,12 +9,39 @@
     <string name="tab_search">Search</string>
 
     <string name="empty_library_title">No photos yet</string>
-    <string name="empty_library_message">Photos and videos in DCIM will appear here.</string>
+    <string name="empty_library_message">Photos in DCIM appear here</string>
     <string name="empty_folders_title">No folders</string>
     <string name="empty_folders_message">Folders that contain photos will appear here.</string>
-    <string name="search_idle_title">Search your library</string>
-    <string name="search_idle_message">Find photos and videos by name.</string>
     <string name="search_empty_title">No results</string>
     <!-- Search results empty state. %1$s = the typed query -->
     <string name="search_empty_message">Nothing matches \"%1$s\".</string>
+
+    <!-- Library timeline grouping and section headers. -->
+    <string name="grouping_all">All</string>
+    <string name="grouping_months">Months</string>
+    <string name="grouping_years">Years</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+
+    <!-- Folder list. -->
+    <string name="my_folders">My folders</string>
+    <plurals name="folder_item_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+
+    <!-- Folder detail and picker. -->
+    <string name="add_photos">Add photos</string>
+
+    <!-- Folder dialogs. -->
+    <string name="dialog_new_folder">New folder</string>
+    <string name="folder_name">Folder name</string>
+    <string name="dialog_rename_folder">Rename folder</string>
+    <string name="dialog_delete_folder">Delete folder</string>
+    <!-- Delete-folder confirmation. %1$s = the folder name -->
+    <string name="dialog_delete_folder_message">Delete \"%1$s\"? The photos stay in your library.</string>
+
+    <!-- Remove-from-folder dialog. %1$s = the item name -->
+    <string name="dialog_remove_item">Remove from folder</string>
+    <string name="dialog_remove_item_message">\"%1$s\" will be removed from this folder.</string>
 </resources>

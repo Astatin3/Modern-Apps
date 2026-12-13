@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.vayunmathur.library.ui.DynamicTheme
+import dev.astatin3.ma.gallery.data.GallerySnapshot
+import dev.astatin3.ma.gallery.domain.Grouping
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,7 +20,21 @@ class GalleryTabsScreenTest {
 
     private fun setShell() {
         composeRule.setContent {
-            DynamicTheme { GalleryTabsScreen() }
+            DynamicTheme {
+                GalleryTabsScreen(
+                    snapshot = GallerySnapshot(folders = emptyList(), items = emptyList()),
+                    grouping = Grouping.ALL,
+                    todayMs = 0L,
+                    zoneOffsetSeconds = 0,
+                    onGroupingChange = {},
+                    onOpenItem = {},
+                    onOpenFolder = {},
+                    onOpenUserFolder = {},
+                    onCreateFolder = {},
+                    onRenameUserFolder = {},
+                    onDeleteUserFolder = {},
+                )
+            }
         }
     }
 
