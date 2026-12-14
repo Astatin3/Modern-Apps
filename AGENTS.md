@@ -154,3 +154,10 @@ Formatting (current state): Kotlin uses ktlint's standard rule set via the `org.
 - Commit message: line 1 is ≤80 chars, always in the format `appname: short description (#iss)`. Then a blank line and a full body: what changed and why, the context (bug/symptom, root cause, constraints, alternatives rejected), notable implementation details, user-visible effect, and how it was verified. Write in plain prose/bullets, wrapped at ~72 chars. The body feeds AI-written release notes, so make it complete; never stop at one line.
 - LF only; never commit line-ending churn. `FAIL_ON_PROJECT_REPOS` — never add repos in modules. Read `SUPPLY_CHAIN_RISKS.md` before new third-party dep.
 - **Lint gate (mandatory).** No change merges into the local main branch without its modules' lint checks green: the agent verifies `./gradlew :<module>:lint :<module>:lintVitalRelease` (plus unit tests) in its worktree before committing, and the parent re-runs release lint for every module a cherry-picked commit touches before merging. The `.githooks/pre-commit` hook (enable once per clone with `git config core.hooksPath .githooks`) enforces this at the actual merge point — it runs release lint for every staged module whenever a commit is made on main and rejects the commit on failure; `.githooks/pre-push` is only a backstop for pushed ranges. Never bypass with `--no-verify`; fix the module instead.
+
+## 6. Issues
+- This fork keeps a local tracker in `issues/`: one file per issue, `NNNN-short-slug.md`, numbered in
+  filing order and never reused. `issues/README.md` defines the header (`Status`, `Area`, `Commit`)
+  and the required sections.
+- File every problem you find but do not fix in the same change; close it in the commit that fixes it
+  by adding the commit hash and a `## Fix` section. A found problem must not live only in a report.
