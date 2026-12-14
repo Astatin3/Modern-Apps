@@ -1,8 +1,8 @@
 # 0027 — The viewer never plays a video: it paints the video URI as a still
 
-Status: open
+Status: fixed
 Area: gallery
-Commit: —
+Commit: 17ecb67ae
 
 ## Symptom
 
@@ -37,6 +37,35 @@ centre does not start playback; the duration pill reads `0:10`.
 - `ui/ViewerPage.kt`: the only player is `MotionClipPlayer`, gated on `isMotion && motionUri != null`.
 - Screenshots of the open viewer (two attempts, one after a centre tap) show a fully black content
   area with the chrome and the `0:10` pill.
+
+## Fix
+
+- `ui/ViewerScreen.kt` resolves `videoUri` for every `Kind.VIDEO` page and passes it to `ViewerPage`;
+  `ui/ViewerPage.kt` paints the cover through `ImageRequest.videoFrameMillis` (the same request the
+  grid tile uses) and overlays `platform/VideoClipPlayer.kt`, so the page is never black.
+- `VideoClipPlayer` wraps ExoPlayer with `MediaItem.fromUri`, movie audio attributes and
+  `setHandleAudioBecomingNoisy(true)`, a `TextureView` surface, and release in a `DisposableEffect`.
+  It pauses off the settled page and on `ON_STOP`; a tap toggles play/pause and restarts a finished
+  clip from 0, the seek bar commits on drag release, and the duration pill shows only while playing.
+  Video pages give the whole gesture surface to playback, so pinch-zoom stays on stills/motion.
+- The surface attaches at page size when playback starts and then shrinks to the reported
+  `VideoSize` display aspect ratio. Attaching at page size is required: without a surface the
+  decoder never produces a frame and therefore never reports a size, so gating the surface on a
+  known size deadlocked both.
+- `library/image/.../decoders/VideoFrameDecoder.kt` no longer rotates a frame the retriever already
+  returned display-oriented. On the OnePlus 5T, `getScaledFrameAtTime` returned 323x574 for the
+  stored 1280x720 rotation-90 clip, then `withRotation(90)` produced 574x323 landscape, so the
+  poster painted 1812 px wide behind the player. The new pure `frameNeedsRotation()` compares the
+  returned bitmap's aspect with the stored and display aspects; `VideoFrameOrientationTest` covers
+  already-oriented, stored-oriented, zero, odd-size and unknown-dimension frames.
+
+Verified on 36b33e7b with the release APK: poster and playing picture both measure 574x1020
+(720/1280) centred in the 2160x1020 page, the same item's grid tile is upright, and a tap after the
+10 s clip ends restarts it at 0:00. `:gallery:compileDevKotlin`, `:gallery:lint`,
+`:gallery:lintVitalRelease`, `:gallery:detekt`, `:gallery:testDevUnitTest`,
+`:gallery:updateScreenshotTest`, `:library:image:compileDebugKotlin` and
+`:library:image:testDebugUnitTest` all exit 0. Audio output and seeking to a picked position were
+not audited.
 
 ## Notes
 
