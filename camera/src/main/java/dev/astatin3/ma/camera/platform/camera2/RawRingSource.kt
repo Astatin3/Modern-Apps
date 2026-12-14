@@ -113,7 +113,7 @@ class RawImageReaderOutput(
     width: Int,
     height: Int,
     private val format: RingFormat,
-    maxImages: Int = RawRingConfig.DEFAULT_CAPACITY,
+    maxImages: Int = ringReaderMaxImages(RawRingConfig.DEFAULT_CAPACITY),
     private val handler: Handler,
 ) : RawRingOutput {
 

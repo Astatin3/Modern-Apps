@@ -38,6 +38,17 @@ class ReprocessRingTest {
         assertEquals(8, ring.size)
     }
 
+    @Test fun readerPoolExceedsRingCapacitySoEvictionCanRun() {
+        assertTrue(
+            ringReaderMaxImages(ReprocessRingConfig.DEFAULT_CAPACITY) >
+                ReprocessRingConfig.DEFAULT_CAPACITY,
+        )
+        assertTrue(
+            ringReaderMaxImages(RawRingConfig.DEFAULT_CAPACITY) >
+                RawRingConfig.DEFAULT_CAPACITY,
+        )
+    }
+
     @Test fun drainAndRemoveReturnPayloads() {
         val ring = ReprocessRing<String>(capacity = 4)
         ring.offer(meta(1), "a"); ring.offer(meta(2), "b"); ring.offer(meta(3), "c")
