@@ -2,7 +2,7 @@
 
 Status: fixed
 Area: camera
-Commit: —
+Commit: deb6bc87d
 
 ## Symptom
 
