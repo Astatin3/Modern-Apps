@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,10 +22,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.vayunmathur.library.image.ImageRequest
 import com.vayunmathur.library.image.compose.AsyncImage
 import com.vayunmathur.library.ui.IconPlayCircle
 import com.vayunmathur.library.ui.MaterialTheme
@@ -34,18 +38,25 @@ import dev.astatin3.ma.gallery.R
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.platform.MotionClipPlayer
+import dev.astatin3.ma.gallery.platform.VideoClipPlayer
 
 private val pillShape = RoundedCornerShape(4.dp)
 
 /**
- * One full-screen viewer page: the still, zoom/pan, motion playback, and the
- * kind pills.
+ * One full-screen viewer page: the still or video poster, zoom/pan, motion or
+ * video playback, and the kind pills.
+ *
+ * A video page paints its cover through an [ImageRequest] with
+ * `videoFrameMillis` (never the video URI as an image) and lays a
+ * [VideoClipPlayer] over it, so the poster stays visible until the first
+ * decoded frame. Video pages give the whole surface to playback and seeking,
+ * so pinch-zoom is disabled there; stills and motion clips keep zoom/pan.
  *
  * [painterOverride] is the preview-only seam: when non-null the still is
  * painted from the given [Painter] instead of the item's document, because
  * Layoutlib cannot decode MediaStore ids. Production callers pass null, so a
- * fake frame can never appear on device. Passing it also suppresses probing
- * and playback, keeping previews free of real IO.
+ * fake frame can never appear on device. Passing it also suppresses probing,
+ * poster building and playback, keeping previews free of real IO.
  */
 @Composable
 internal fun ViewerPage(
@@ -53,9 +64,27 @@ internal fun ViewerPage(
     stillModel: Any?,
     isMotion: Boolean,
     motionUri: Uri?,
+    videoUri: Uri?,
     isSettledPage: Boolean,
     painterOverride: Painter? = null,
 ) {
+    val context = LocalContext.current
+    val isVideo = item.kind == Kind.VIDEO && videoUri != null && painterOverride == null
+    val videoPoster =
+        remember(videoUri, item.coverMs, painterOverride) {
+            if (painterOverride != null) {
+                null
+            } else {
+                videoUri?.let { uri ->
+                    ImageRequest
+                        .Builder(context)
+                        .data(uri)
+                        .videoFrameMillis(item.coverMs ?: FIRST_FRAME_MILLIS)
+                        .build()
+                }
+            }
+        }
+    var videoIsPlaying by remember(videoUri) { mutableStateOf(false) }
     val zoom = remember(item.id) { mutableStateOf(ZoomState()) }
     val containerSize = remember { mutableStateOf(IntSize.Zero) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -63,10 +92,16 @@ internal fun ViewerPage(
             Modifier
                 .fillMaxSize()
                 .onSizeChanged { containerSize.value = it }
-                .zoomGestures(
-                    zoom = zoom,
-                    containerSize = { containerSize.value },
-                    onZoomChange = { zoom.value = it },
+                .then(
+                    if (isVideo) {
+                        Modifier
+                    } else {
+                        Modifier.zoomGestures(
+                            zoom = zoom,
+                            containerSize = { containerSize.value },
+                            onZoomChange = { zoom.value = it },
+                        )
+                    },
                 ).graphicsLayer {
                     val state = zoom.value
                     scaleX = state.scale
@@ -85,7 +120,7 @@ internal fun ViewerPage(
                 )
             } else {
                 AsyncImage(
-                    model = stillModel,
+                    model = if (isVideo) videoPoster else stillModel,
                     contentDescription = item.name,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,
@@ -99,10 +134,20 @@ internal fun ViewerPage(
                 )
             }
         }
+        if (isVideo) {
+            VideoClipPlayer(
+                uri = videoUri,
+                isSettledPage = isSettledPage,
+                modifier = Modifier.fillMaxSize(),
+                onPlayingChange = { videoIsPlaying = it },
+            )
+        }
         if (isMotion) {
             LivePill(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 60.dp))
         }
-        if (item.kind == Kind.VIDEO && item.durationMs != null) {
+        // The seek bar already shows the total while paused, so the pill is
+        // only painted during playback, where no controls are drawn.
+        if (isVideo && videoIsPlaying && item.durationMs != null) {
             DurationPill(
                 text = formatDuration(item.durationMs),
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 60.dp),
@@ -110,6 +155,9 @@ internal fun ViewerPage(
         }
     }
 }
+
+/** Contact sheet frame for a video that never had a cover picked. */
+private const val FIRST_FRAME_MILLIS = 0L
 
 @Composable
 private fun LivePill(modifier: Modifier = Modifier) {

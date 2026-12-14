@@ -41,8 +41,10 @@ import kotlinx.coroutines.launch
  *
  * Chrome is drawn inside the black content because the design is full-bleed:
  * [AppScaffold] supplies insets but no bars. Motion clips are probed per
- * settled page; a failed probe silently leaves the still. Burst frames resolve
- * on IO, and [painterOverride] is the preview-only painter seam.
+ * settled page; a failed probe silently leaves the still. Video pages resolve
+ * their content URI so [ViewerPage] can paint the cover poster and play the
+ * file. Burst frames resolve on IO, and [painterOverride] is the preview-only
+ * painter seam.
  *
  * Cover writes are delegated to [onSetCover] because they touch shareable
  * state (sidecar or Room) owned by the navigation layer; saving a frame and
@@ -118,6 +120,12 @@ fun ViewerScreen(
             clip != null -> clip?.cacheFile?.let(Uri::fromFile)
             else -> null
         }
+    val videoUri =
+        when {
+            current == null || painterOverride != null -> null
+            current.kind == Kind.VIDEO -> ItemUris.contentUri(current)
+            else -> null
+        }
 
     AppScaffold(topBar = {}, containerColor = Color.Black, modifier = modifier) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
@@ -138,6 +146,7 @@ fun ViewerScreen(
                         },
                     isMotion = onCurrentPage && isMotion,
                     motionUri = if (onCurrentPage) motionUri else null,
+                    videoUri = if (onCurrentPage) videoUri else null,
                     isSettledPage = pagerState.settledPage == page,
                     painterOverride = painterOverride,
                 )
