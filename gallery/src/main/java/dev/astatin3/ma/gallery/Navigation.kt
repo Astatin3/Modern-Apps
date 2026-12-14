@@ -41,6 +41,7 @@ import dev.astatin3.ma.gallery.domain.coverSidecarName
 import dev.astatin3.ma.gallery.platform.ItemDeleter
 import dev.astatin3.ma.gallery.ui.FolderDetailScreen
 import dev.astatin3.ma.gallery.ui.GalleryTabsScreen
+import dev.astatin3.ma.gallery.ui.MediaThumbnail
 import dev.astatin3.ma.gallery.ui.PickItemsScreen
 import dev.astatin3.ma.gallery.ui.ViewerScreen
 import dev.astatin3.ma.gallery.ui.dialogs.CreateFolderDialog
@@ -198,6 +199,7 @@ private fun EntryProviderScope<Route>.shellEntry(nav: GalleryNav) {
                 }
             },
             isRefreshing = nav.isRefreshing,
+            thumbnail = { item, tile -> MediaThumbnail(item, tile) },
         )
     }
 }
@@ -215,6 +217,7 @@ private fun EntryProviderScope<Route>.folderEntries(nav: GalleryNav) {
             onOpenItem = { id -> nav.backStack.add(Route.Viewer("folder:${route.path}", id)) },
             todayMs = nav.todayMs,
             zoneOffsetSeconds = nav.zoneOffsetSeconds,
+            thumbnail = { item, tile -> MediaThumbnail(item, tile) },
         )
     }
     entry<Route.UserFolderDetail>(metadata = ListDetailPage()) { route ->
@@ -231,6 +234,7 @@ private fun EntryProviderScope<Route>.folderEntries(nav: GalleryNav) {
             onAddPhotos = { nav.backStack.add(Route.PickItems(route.id)) },
             onRemoveItem = { nav.backStack.add(Route.RemoveItem(route.id, it)) },
             isRefreshing = folderItems == null,
+            thumbnail = { item, tile -> MediaThumbnail(item, tile) },
         )
     }
     userFolderPickerEntry(nav)
@@ -245,6 +249,7 @@ private fun EntryProviderScope<Route>.userFolderPickerEntry(nav: GalleryNav) {
                 nav.scope.launch { nav.repository.addToFolder(route.folderId, ids) }
             },
             onBack = { nav.backStack.pop() },
+            thumbnail = { item, tile -> MediaThumbnail(item, tile) },
         )
     }
 }

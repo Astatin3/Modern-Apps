@@ -1,8 +1,8 @@
 # 0001 — Gallery grid renders no thumbnails at all
 
-Status: open
+Status: fixed
 Area: gallery
-Commit: —
+Commit: 75030d0cd
 
 ## Symptom
 
@@ -40,7 +40,17 @@ Tiles stay blank. `FolderRow` mosaics and `MediaGridCell` never paint an image.
 
 ## Fix
 
-Needs: pass a real thumbnail at the `GalleryTabsScreen` call site (and the folder detail / user
-folder detail / pick-items / search call sites), and have it resolve the model through
-`ItemUris.contentUri(item)` (falling back to the first burst frame via `BurstFrames` for
-`burst:` items).
+`ui/MediaThumbnail.kt` now hands `AsyncImage` the resolved URI rather than the raw `GalleryItem.id`:
+`ItemUris.contentUri(item)` for every file-backed item, and for `Kind.BURST` items the cover frame
+from `BurstFrames.frames` (cover index from `coverMs` via `BurstFrames.coverIndex`), resolved on IO
+inside `produceState`. A tile renders nothing only while a burst resolves or when no frame exists.
+
+`Navigation.kt` supplies `thumbnail = { item, tile -> MediaThumbnail(item, tile) }` at every
+production call site that takes the slot: `GalleryTabsScreen` (the Library/Folders/Search shell),
+both `FolderDetailScreen` routes (filesystem and user folder), and `PickItemsScreen`. Folder
+mosaics in `FoldersScreen` already resolve `coverIds` to snapshot items and thread the same slot, so
+they now paint through the same resolver.
+
+Verified with `./gradlew :gallery:compileDevKotlin :gallery:testDevUnitTest` (exit 0),
+`./format gallery` (exit 0), `./check gallery` (only the pre-existing `:verifyLibraryBoundaries`
+failure), and `./check structure` (only the pre-existing `wa_tokens` generated-source entries).
