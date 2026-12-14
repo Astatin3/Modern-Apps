@@ -3,6 +3,7 @@ package dev.astatin3.ma.gallery.ui
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -80,6 +81,10 @@ fun ViewerScreen(
     LaunchedEffect(isReady, items.isEmpty()) {
         if (isReady && items.isEmpty()) onBack()
     }
+    if (items.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
 
     val current = items.getOrNull(pagerState.currentPage)
     var clip by remember(current?.id) { mutableStateOf<MotionClip?>(null) }
@@ -119,7 +124,7 @@ fun ViewerScreen(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                key = { page -> items[page].id },
+                key = { page -> items.getOrNull(page)?.id ?: page },
             ) { page ->
                 val pageItem = items.getOrNull(page) ?: return@HorizontalPager
                 val onCurrentPage = pageItem.id == current?.id
@@ -127,9 +132,9 @@ fun ViewerScreen(
                     item = pageItem,
                     stillModel =
                         if (onCurrentPage && pageItem.kind == Kind.BURST) {
-                            burstFrames.getOrNull(burstCover) ?: pageItem.id
+                            burstFrames.getOrNull(burstCover)
                         } else {
-                            pageItem.id
+                            ItemUris.contentUri(pageItem)
                         },
                     isMotion = onCurrentPage && isMotion,
                     motionUri = if (onCurrentPage) motionUri else null,
