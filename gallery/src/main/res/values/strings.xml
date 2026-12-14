@@ -1,0 +1,87 @@
+<resources>
+    <string name="app_name">Gallery</string>
+
+    <!-- Bottom nav: Library tab. Noun. -->
+    <string name="tab_library">Library</string>
+    <!-- Bottom nav: Folders tab. Noun. -->
+    <string name="tab_folders">Folders</string>
+    <!-- Bottom nav: Search tab. Noun. -->
+    <string name="tab_search">Search</string>
+
+    <string name="empty_library_title">No photos yet</string>
+    <string name="empty_library_message">Photos in DCIM appear here</string>
+    <string name="empty_folders_title">No folders</string>
+    <string name="empty_folders_message">Folders that contain photos will appear here.</string>
+    <string name="search_empty_title">No results</string>
+    <!-- Search results empty state. %1$s = the typed query -->
+    <string name="search_empty_message">Nothing matches \"%1$s\".</string>
+
+    <!-- Library timeline grouping and section headers. -->
+    <string name="grouping_all">All</string>
+    <string name="grouping_months">Months</string>
+    <string name="grouping_years">Years</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+
+    <!-- Folder list. -->
+    <string name="my_folders">My folders</string>
+    <plurals name="folder_item_count">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+
+    <!-- Folder detail and picker. -->
+    <string name="add_photos">Add photos</string>
+
+    <!-- Folder dialogs. -->
+    <string name="dialog_new_folder">New folder</string>
+    <string name="folder_name">Folder name</string>
+    <string name="dialog_rename_folder">Rename folder</string>
+    <string name="dialog_delete_folder">Delete folder</string>
+    <!-- Delete-folder confirmation. %1$s = the folder name -->
+    <string name="dialog_delete_folder_message">Delete \"%1$s\"? The photos stay in your library.</string>
+
+    <!-- Remove-from-folder dialog. %1$s = the item name -->
+    <string name="dialog_remove_item">Remove from folder</string>
+    <string name="dialog_remove_item_message">\"%1$s\" will be removed from this folder.</string>
+
+    <!-- Viewer chrome and the key-frame scrubber. -->
+    <string name="viewer_live">LIVE</string>
+    <string name="action_info">Info</string>
+    <string name="action_share">Share</string>
+    <string name="action_save_frame">Save frame…</string>
+    <string name="action_delete">Delete</string>
+    <string name="info_title">Info</string>
+    <string name="info_name">Name</string>
+    <string name="info_folder">Folder</string>
+    <string name="info_kind">Type</string>
+    <string name="info_date">Date</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_frames">Frames</string>
+    <string name="kind_still">Photo</string>
+    <string name="kind_video">Video</string>
+    <string name="kind_motion">Motion photo</string>
+    <string name="kind_burst">Burst</string>
+    <string name="dialog_delete_item">Delete item</string>
+    <!-- Delete-item confirmation. %1$s = the item name -->
+    <string name="dialog_delete_item_message">Delete \"%1$s\"? This can\'t be undone.</string>
+    <string name="scrubber_title">Frames</string>
+    <string name="scrubber_set_cover">Set as cover</string>
+    <string name="scrubber_save_frame">Save frame</string>
+    <!-- Scrubber position for a burst. %1$d = current frame, %2$d = frame count -->
+    <string name="scrubber_frame_of">Frame %1$d of %2$d</string>
+    <!-- Scrubber position for a motion clip. %1$s = current time, %2$s = duration -->
+    <string name="scrubber_time_of">%1$s of %2$s</string>
+    <string name="cover_updated">Cover updated</string>
+    <string name="cover_local_only">Saved in this app only — folder access needed to write next to the file</string>
+    <string name="cover_local_only_classic">Saved in this app only — classic motion photos keep their cover in the app</string>
+    <string name="cover_local_only_burst">Saved in this app only — this burst keeps its cover in the app</string>
+    <string name="frame_saved">Frame saved</string>
+    <string name="frame_save_failed">Couldn\'t save frame</string>
+    <string name="share_failed">Nothing to share</string>
+    <string name="deleted">Deleted</string>
+    <string name="delete_cancelled">Not deleted</string>
+    <string name="delete_failed">Couldn\'t delete</string>
+    <string name="removed_from_folder">Removed from this folder</string>
+</resources>

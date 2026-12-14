@@ -1,0 +1,389 @@
+package dev.astatin3.ma.gallery
+
+import android.app.Activity
+import android.content.Context
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.vayunmathur.library.ui.Messenger
+import com.vayunmathur.library.ui.rememberMessenger
+import com.vayunmathur.library.util.DialogPage
+import com.vayunmathur.library.util.EntryProviderScope
+import com.vayunmathur.library.util.FullscreenPage
+import com.vayunmathur.library.util.ListDetailPage
+import com.vayunmathur.library.util.ListPage
+import com.vayunmathur.library.util.MainNavigation
+import com.vayunmathur.library.util.NavBackStack
+import com.vayunmathur.library.util.rememberNavBackStack
+import dev.astatin3.ma.gallery.data.GalleryPrefs
+import dev.astatin3.ma.gallery.data.GalleryRepository
+import dev.astatin3.ma.gallery.data.GallerySnapshot
+import dev.astatin3.ma.gallery.data.ItemCoverEntity
+import dev.astatin3.ma.gallery.data.RootsRepository
+import dev.astatin3.ma.gallery.data.SidecarStore
+import dev.astatin3.ma.gallery.domain.GalleryItem
+import dev.astatin3.ma.gallery.domain.Grouping
+import dev.astatin3.ma.gallery.domain.Kind
+import dev.astatin3.ma.gallery.domain.coverSidecarName
+import dev.astatin3.ma.gallery.platform.ItemDeleter
+import dev.astatin3.ma.gallery.ui.FolderDetailScreen
+import dev.astatin3.ma.gallery.ui.GalleryTabsScreen
+import dev.astatin3.ma.gallery.ui.PickItemsScreen
+import dev.astatin3.ma.gallery.ui.ViewerScreen
+import dev.astatin3.ma.gallery.ui.dialogs.CreateFolderDialog
+import dev.astatin3.ma.gallery.ui.dialogs.DeleteFolderDialog
+import dev.astatin3.ma.gallery.ui.dialogs.DeleteItemDialog
+import dev.astatin3.ma.gallery.ui.dialogs.ItemInfoDialog
+import dev.astatin3.ma.gallery.ui.dialogs.RemoveItemDialog
+import dev.astatin3.ma.gallery.ui.dialogs.RenameFolderDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+private val EMPTY_SNAPSHOT = GallerySnapshot(folders = emptyList(), items = emptyList())
+
+/** Everything the gallery entries need besides their own route arguments. */
+private class GalleryNav(
+    val snapshot: GallerySnapshot,
+    val grouping: Grouping,
+    val todayMs: Long,
+    val zoneOffsetSeconds: Int,
+    val isRefreshing: Boolean,
+    val prefs: GalleryPrefs,
+    val repository: GalleryRepository,
+    val roots: RootsRepository,
+    val scope: CoroutineScope,
+    val backStack: NavBackStack<Route>,
+)
+
+@Composable
+fun Navigation() {
+    val context = LocalContext.current.applicationContext
+    val prefs = remember { GalleryPrefs.get(context) }
+    val repository = remember { GalleryRepository.get(context) }
+    val roots = remember { RootsRepository(context, prefs, repository) }
+    val scope = rememberCoroutineScope()
+
+    val snapshot by roots.snapshots.collectAsState(initial = null)
+    val grouping by prefs.grouping.collectAsState(initial = Grouping.ALL)
+    val favorites by prefs.favorites.collectAsState(initial = emptySet())
+    val sidecar = remember { SidecarStore(context, prefs) }
+    val messenger = rememberMessenger()
+    val zone = remember { ZoneId.systemDefault() }
+    val nav =
+        GalleryNav(
+            snapshot = snapshot ?: EMPTY_SNAPSHOT,
+            grouping = grouping,
+            todayMs =
+                remember {
+                    LocalDate
+                        .now(zone)
+                        .atStartOfDay(zone)
+                        .toInstant()
+                        .toEpochMilli()
+                },
+            zoneOffsetSeconds =
+                remember {
+                    Instant
+                        .now()
+                        .atZone(zone)
+                        .offset.totalSeconds
+                },
+            isRefreshing = snapshot == null,
+            prefs = prefs,
+            repository = repository,
+            roots = roots,
+            scope = scope,
+            backStack = rememberNavBackStack<Route>(Route.Gallery),
+        )
+    val deleteLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            val deleted = result.resultCode == Activity.RESULT_OK
+            messenger.show(
+                context.getString(if (deleted) R.string.deleted else R.string.delete_cancelled),
+            )
+            if (deleted) roots.refresh()
+        }
+    val actions = ViewerActions(context, nav, sidecar, messenger, deleteLauncher)
+    MainNavigation(nav.backStack) {
+        shellEntry(nav)
+        folderEntries(nav)
+        viewerEntries(nav, favorites, actions)
+        dialogEntries(nav, actions)
+    }
+}
+
+private fun EntryProviderScope<Route>.shellEntry(nav: GalleryNav) {
+    entry<Route.Gallery>(metadata = ListPage()) {
+        GalleryTabsScreen(
+            snapshot = nav.snapshot,
+            grouping = nav.grouping,
+            todayMs = nav.todayMs,
+            zoneOffsetSeconds = nav.zoneOffsetSeconds,
+            onGroupingChange = { nav.scope.launch { nav.prefs.setGrouping(it) } },
+            onOpenItem = { id -> nav.backStack.add(Route.Viewer("all", id)) },
+            onOpenFolder = { nav.backStack.add(Route.FolderDetail(it)) },
+            onOpenUserFolder = { nav.backStack.add(Route.UserFolderDetail(it)) },
+            onCreateFolder = { nav.backStack.add(Route.CreateFolder) },
+            onRenameUserFolder = { nav.backStack.add(Route.RenameFolder(it)) },
+            onDeleteUserFolder = { nav.backStack.add(Route.DeleteFolder(it)) },
+            isRefreshing = nav.isRefreshing,
+        )
+    }
+}
+
+private fun EntryProviderScope<Route>.folderEntries(nav: GalleryNav) {
+    entry<Route.FolderDetail>(metadata = ListDetailPage()) { route ->
+        FolderDetailScreen(
+            title =
+                nav.snapshot.folders
+                    .firstOrNull { it.path == route.path }
+                    ?.name
+                    ?: route.path.substringAfterLast('/'),
+            folderItems = nav.snapshot.items.filter { it.folderPath == route.path },
+            onBack = { nav.backStack.pop() },
+            onOpenItem = { id -> nav.backStack.add(Route.Viewer("folder:${route.path}", id)) },
+            todayMs = nav.todayMs,
+            zoneOffsetSeconds = nav.zoneOffsetSeconds,
+        )
+    }
+    entry<Route.UserFolderDetail>(metadata = ListDetailPage()) { route ->
+        val folder = nav.snapshot.userFolders.firstOrNull { it.id == route.id }
+        val folderItems by remember(route.id) { nav.roots.userFolderItems(route.id) }
+            .collectAsState(initial = null)
+        FolderDetailScreen(
+            title = folder?.name.orEmpty(),
+            folderItems = folderItems.orEmpty(),
+            onBack = { nav.backStack.pop() },
+            onOpenItem = { id -> nav.backStack.add(Route.Viewer("user:${route.id}", id)) },
+            todayMs = nav.todayMs,
+            zoneOffsetSeconds = nav.zoneOffsetSeconds,
+            onAddPhotos = { nav.backStack.add(Route.PickItems(route.id)) },
+            onRemoveItem = { nav.backStack.add(Route.RemoveItem(route.id, it)) },
+            isRefreshing = folderItems == null,
+        )
+    }
+    userFolderPickerEntry(nav)
+}
+
+private fun EntryProviderScope<Route>.userFolderPickerEntry(nav: GalleryNav) {
+    entry<Route.PickItems>(metadata = ListDetailPage()) { route ->
+        PickItemsScreen(
+            pickerItems = nav.snapshot.items,
+            onAdd = { ids ->
+                nav.backStack.pop()
+                nav.scope.launch { nav.repository.addToFolder(route.folderId, ids) }
+            },
+            onBack = { nav.backStack.pop() },
+        )
+    }
+}
+
+private fun EntryProviderScope<Route>.viewerEntries(
+    nav: GalleryNav,
+    favorites: Set<String>,
+    actions: ViewerActions,
+) {
+    entry<Route.Viewer>(metadata = FullscreenPage()) { route ->
+        val userFolderId =
+            route.scope.removePrefix("user:").takeIf { route.scope.startsWith("user:") }
+        val userItems =
+            if (userFolderId == null) {
+                null
+            } else {
+                val flow = remember(userFolderId) { nav.roots.userFolderItems(userFolderId) }
+                flow.collectAsState(initial = null).value
+            }
+        val items =
+            when {
+                userFolderId != null -> userItems.orEmpty()
+                route.scope.startsWith("folder:") ->
+                    nav.snapshot.items.filter {
+                        it.folderPath == route.scope.removePrefix("folder:")
+                    }
+                else -> nav.snapshot.items
+            }
+        ViewerScreen(
+            items = items,
+            startId = route.startId,
+            favorites = favorites,
+            onBack = { nav.backStack.pop() },
+            onToggleFavorite = { id, favorite ->
+                nav.scope.launch { nav.prefs.setFavorite(id, favorite) }
+            },
+            onInfo = { nav.backStack.add(Route.ItemInfo(it)) },
+            onDelete = { nav.backStack.add(Route.DeleteItem(it)) },
+            onSetCover = actions::setCover,
+            isReady = userFolderId == null || userItems != null,
+        )
+    }
+}
+
+private fun EntryProviderScope<Route>.dialogEntries(
+    nav: GalleryNav,
+    actions: ViewerActions,
+) {
+    entry<Route.CreateFolder>(metadata = DialogPage()) {
+        CreateFolderDialog(
+            onCreate = { name -> nav.scope.launch { nav.repository.createFolder(name) } },
+            onDismiss = { nav.backStack.pop() },
+        )
+    }
+    entry<Route.RenameFolder>(metadata = DialogPage()) { route ->
+        RenameFolderDialog(
+            initialName =
+                nav.snapshot.userFolders
+                    .firstOrNull { it.id == route.id }
+                    ?.name
+                    .orEmpty(),
+            onRename = { name -> nav.scope.launch { nav.repository.renameFolder(route.id, name) } },
+            onDismiss = { nav.backStack.pop() },
+        )
+    }
+    entry<Route.DeleteFolder>(metadata = DialogPage()) { route ->
+        DeleteFolderDialog(
+            name =
+                nav.snapshot.userFolders
+                    .firstOrNull { it.id == route.id }
+                    ?.name
+                    .orEmpty(),
+            onDelete = { nav.scope.launch { nav.repository.deleteFolder(route.id) } },
+            onDismiss = { nav.backStack.pop() },
+        )
+    }
+    entry<Route.RemoveItem>(metadata = DialogPage()) { route ->
+        RemoveItemDialog(
+            name =
+                nav.snapshot.items
+                    .firstOrNull { it.id == route.itemId }
+                    ?.name
+                    .orEmpty(),
+            onRemove = {
+                nav.scope.launch { nav.repository.removeFromFolder(route.folderId, route.itemId) }
+            },
+            onDismiss = { nav.backStack.pop() },
+        )
+    }
+    itemDialogEntries(nav, actions)
+}
+
+private fun EntryProviderScope<Route>.itemDialogEntries(
+    nav: GalleryNav,
+    actions: ViewerActions,
+) {
+    entry<Route.ItemInfo>(metadata = DialogPage()) { route ->
+        val item = nav.snapshot.items.firstOrNull { it.id == route.id }
+        if (item == null) {
+            LaunchedEffect(route.id) { nav.backStack.pop() }
+        } else {
+            ItemInfoDialog(item = item, onDismiss = { nav.backStack.pop() })
+        }
+    }
+    entry<Route.DeleteItem>(metadata = DialogPage()) { route ->
+        val item = nav.snapshot.items.firstOrNull { it.id == route.id }
+        if (item == null) {
+            LaunchedEffect(route.id) { nav.backStack.pop() }
+        } else {
+            val viewerScope =
+                (nav.backStack.backStack.lastOrNull { it is Route.Viewer } as? Route.Viewer)?.scope
+            DeleteItemDialog(
+                name = item.name,
+                removeFromFolder = viewerScope?.startsWith("user:") == true,
+                onDelete = { actions.delete(item) },
+                onDismiss = { nav.backStack.pop() },
+            )
+        }
+    }
+}
+
+/** Viewer actions that outlive the page: cover writes and confirmed deletion. */
+private class ViewerActions(
+    private val context: Context,
+    private val nav: GalleryNav,
+    private val sidecar: SidecarStore,
+    private val messenger: Messenger,
+    private val deleteLauncher: ActivityResultLauncher<IntentSenderRequest>,
+) {
+    /** Sidecar first so the choice travels with the file; DB fallback otherwise. */
+    fun setCover(
+        item: GalleryItem,
+        value: Long,
+    ) {
+        nav.scope.launch {
+            val sidecarName = coverSidecarName(item)
+            val written = sidecarName != null && sidecar.writeCover(item, value)
+            if (written) {
+                nav.roots.refresh()
+            } else {
+                // A classic XMP still is never rewritten, a MediaStore burst
+                // has no indexed sidecar, and without a writable SAF tree the
+                // choice only lives in the app's index; the messenger names the
+                // reason.
+                nav.repository.setCover(
+                    if (item.kind == Kind.BURST) {
+                        ItemCoverEntity(documentId = item.id, coverMs = null, coverIndex = value.toInt())
+                    } else {
+                        ItemCoverEntity(documentId = item.id, coverMs = value, coverIndex = null)
+                    },
+                )
+            }
+            messenger.show(
+                context.getString(
+                    when {
+                        written -> R.string.cover_updated
+                        item.kind == Kind.STILL -> R.string.cover_local_only_classic
+                        sidecarName == null -> R.string.cover_local_only_burst
+                        else -> R.string.cover_local_only
+                    },
+                ),
+            )
+        }
+    }
+
+    /**
+     * Confirmed delete: a manual-folder viewer only drops membership; every
+     * other scope deletes the file — MediaStore through the system prompt, SAF
+     * directly.
+     */
+    fun delete(item: GalleryItem) {
+        val viewerScope =
+            (nav.backStack.backStack.lastOrNull { it is Route.Viewer } as? Route.Viewer)?.scope
+        val userFolderId = viewerScope?.takeIf { it.startsWith("user:") }?.removePrefix("user:")
+        if (userFolderId != null) {
+            nav.scope.launch {
+                nav.repository.removeFromFolder(userFolderId, item.id)
+                messenger.show(context.getString(R.string.removed_from_folder))
+                nav.roots.refresh()
+            }
+        } else {
+            nav.scope.launch { deleteFile(item) }
+        }
+    }
+
+    private suspend fun deleteFile(item: GalleryItem) {
+        val uris = ItemDeleter.mediaStoreUris(context, item)
+        if (uris == null) {
+            val deleted = ItemDeleter.deleteDocuments(context, item)
+            messenger.show(
+                context.getString(if (deleted) R.string.deleted else R.string.delete_failed),
+            )
+            if (deleted) nav.roots.refresh()
+        } else if (uris.isEmpty()) {
+            messenger.show(context.getString(R.string.delete_failed))
+        } else {
+            val request = MediaStore.createDeleteRequest(context.contentResolver, uris)
+            deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        }
+    }
+}
