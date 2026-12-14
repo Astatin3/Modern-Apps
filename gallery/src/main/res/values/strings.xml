@@ -24,6 +24,12 @@
     <string name="yesterday">Yesterday</string>
 
     <!-- Folder list. -->
+    <string name="source_folders">Source folders</string>
+    <string name="source_folders_hint">Grant a folder to read motion-photo and burst folders</string>
+    <string name="action_add_folder">Add folder</string>
+    <string name="source_folder_added">Folder added</string>
+    <string name="source_folder_failed">Couldn\'t add folder</string>
+    <string name="source_folder_removed">Folder removed</string>
     <string name="my_folders">My folders</string>
     <plurals name="folder_item_count">
         <item quantity="one">%1$d item</item>
@@ -40,6 +46,10 @@
     <string name="dialog_delete_folder">Delete folder</string>
     <!-- Delete-folder confirmation. %1$s = the folder name -->
     <string name="dialog_delete_folder_message">Delete \"%1$s\"? The photos stay in your library.</string>
+
+    <!-- Remove-source-folder dialog. %1$s = the folder name -->
+    <string name="dialog_remove_source_folder">Remove source folder</string>
+    <string name="dialog_remove_source_folder_message">Remove access to \"%1$s\"? Its files stay on the device.</string>
 
     <!-- Remove-from-folder dialog. %1$s = the item name -->
     <string name="dialog_remove_item">Remove from folder</string>

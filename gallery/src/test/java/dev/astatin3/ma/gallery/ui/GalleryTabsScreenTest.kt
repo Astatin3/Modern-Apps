@@ -33,6 +33,9 @@ class GalleryTabsScreenTest {
                     onCreateFolder = {},
                     onRenameUserFolder = {},
                     onDeleteUserFolder = {},
+                    sourceFolders = emptyList(),
+                    onAddSourceFolder = {},
+                    onRemoveSourceFolder = {},
                 )
             }
         }

@@ -14,13 +14,13 @@ _Install: ./install gallery (dev by default)._
 **Purpose:** An offline gallery for the user's own photos and videos, with motion photos and bursts kept as single items and optional sidecar metadata written next to the files.
 **Key features:**
 - Library, folder and search tabs over local media, with All/Months/Years grouping
-- Filesystem folders plus manual user folders (create, rename, delete, add/remove items)
+- Filesystem folders, SAF source folders granted through a system folder picker, and manual user folders (create, rename, delete, add/remove items)
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
 - Full-screen pager viewer with muted motion-photo autoplay, long-press replay with audio, zoom, and iOS-style chrome (info, share, favorite, delete)
 - Key-frame scrubber bottom sheet for motion clips and bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
 - No network permission at all
-**Architecture / data-flow:** `MainActivity` → `Navigation` (`Route.Gallery` plus detail/dialog leaves) → `ui/GalleryTabsScreen` (tab state + `AppScaffold`) → `ui/LibraryScreen` / `ui/FoldersScreen` / `ui/SearchScreen`. `Navigation` owns `RootsRepository.snapshots`, `GalleryPrefs.grouping`/`favorites` and the user-folder repository calls; the tab screens are stateless and take snapshot data plus callbacks. `RootsRepository` combines MediaStore with a metadata-only SAF walk into one `GallerySnapshot` of folders, items and user folders, and applies the resolved cover to every item. Folder detail screens own their `AppScaffold`; dialogs are `DialogPage` routes with composables under `ui/dialogs/`. Item taps open `Route.Viewer(scope, startId)`, which resolves its item list from the snapshot (or `userFolderItems` for user-folder scopes) and runs the pager under `FullscreenPage()`. Viewer-local actions live in `ViewerActions`; the motion scrubber is page-local sub-state, not a route.
+**Architecture / data-flow:** `MainActivity` → `Navigation` (`Route.Gallery` plus detail/dialog leaves) → `ui/GalleryTabsScreen` (tab state + `AppScaffold`) → `ui/LibraryScreen` / `ui/FoldersScreen` / `ui/SearchScreen`. `Navigation` owns `RootsRepository.snapshots`, `GalleryPrefs.grouping`/`favorites`, the SAF grant set (`SourceGrants` plus the folder picker) and the user-folder repository calls; the tab screens are stateless and take snapshot data plus callbacks. `RootsRepository` combines MediaStore with a metadata-only SAF walk into one `GallerySnapshot` of folders, items and user folders, and applies the resolved cover to every item. Folder detail screens own their `AppScaffold`; dialogs are `DialogPage` routes with composables under `ui/dialogs/`. Item taps open `Route.Viewer(scope, startId)`, which resolves its item list from the snapshot (or `userFolderItems` for user-folder scopes) and runs the pager under `FullscreenPage()`. Viewer-local actions live in `ViewerActions`; the motion scrubber is page-local sub-state, not a route.
 **Routes:** `Gallery` (shell; tabs are internal state) and `FolderDetail(path)`, `UserFolderDetail(id)`, `PickItems(folderId)`, `CreateFolder`, `RenameFolder(id)`, `DeleteFolder(id)`, `RemoveItem(folderId, itemId)`, `Viewer(scope, startId)`, `ItemInfo(id)`, `DeleteItem(id)`. Viewer `scope` is `all`, `folder:<path>` or `user:<id>` and resolves the same list for the pager and for delete.
 **Entry points + reading order:** `Route` → `MainActivity.kt` → `Navigation.kt` → `ui/GalleryTabsScreen.kt` → `ui/LibraryScreen.kt`.
 **Gotchas:**
@@ -35,6 +35,7 @@ _Install: ./install gallery (dev by default)._
 - The manifest removes `INTERNET` / `ACCESS_NETWORK_STATE` that `:library:image` / `:library:network` merge in — do not re-add them
 - Search goes through the scaffold's `search = ScaffoldSearch(...)` on the Search tab; never a standalone search field
 - User-folder membership lives in `UserFolderEntryEntity`; `RootsRepository` joins it with the discovered snapshot (`userFolders` on `GallerySnapshot`, `userFolderItems(id)`)
+- Source folders are SAF trees the user grants from the Folders tab top bar; `SourceGrants.grant` takes a persistable read+write permission and records the URI in `GalleryPrefs.treeUris`, removal releases it, and both `RootsRepository` (structured motion and burst discovery) and `SidecarStore` (sidecar writes) only see granted trees
 
 ## Key files
 ### Root — entry + navigation
@@ -43,6 +44,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/Navigation.kt — route registration, snapshot/prefs state, `ViewerActions` (cover writes and confirmed deletes)
 ### data/ — discovery, sidecars, Room index
 - dev/astatin3/ma/gallery/data/GalleryPrefs.kt — single preferences owner (SAF trees, grid density, grouping, favorites)
+- dev/astatin3/ma/gallery/data/SourceGrants.kt — SAF grant owner: persist/release a picked tree, decode its display name
 - dev/astatin3/ma/gallery/data/GalleryDatabase.kt — Room v1 entities + migrations companion
 - dev/astatin3/ma/gallery/data/GalleryDao.kt — user folders, entries, item covers
 - dev/astatin3/ma/gallery/data/GalleryRepository.kt — the one `RoomRepository` owner
@@ -72,7 +74,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/ui/LibrarySectionHeader.kt — day/month/year headings (Today/Yesterday)
 - dev/astatin3/ma/gallery/ui/MediaGridCell.kt — square cell, duration/LIVE pills, picker checkbox
 - dev/astatin3/ma/gallery/ui/MediaThumbnail.kt — default `AsyncImage` cover
-- dev/astatin3/ma/gallery/ui/FoldersScreen.kt — filesystem rows + My folders section
+- dev/astatin3/ma/gallery/ui/FoldersScreen.kt — Source folders section (remove action + empty hint), filesystem rows, My folders section
 - dev/astatin3/ma/gallery/ui/FolderRow.kt — cover mosaic, count, long-press menu
 - dev/astatin3/ma/gallery/ui/FolderDetailScreen.kt — day-grouped folder items, optional add/remove
 - dev/astatin3/ma/gallery/ui/PickItemsScreen.kt — checkbox picker over the library
