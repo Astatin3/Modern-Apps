@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.vayunmathur.library.image.ImageRequest
 import com.vayunmathur.library.image.compose.AsyncImage
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
@@ -24,6 +25,10 @@ import dev.astatin3.ma.gallery.platform.ItemUris
  * MediaStore rows carry a bare row id, so the model goes through [ItemUris]. A
  * burst has no single file of its own, so its cover frame is resolved from
  * [BurstFrames] off the main thread.
+ *
+ * A video's URI is not an image: asking the image decoder for it made the loader
+ * read the whole file into memory (a 1.07 GB take OOM'd the app, #0023) and left
+ * the tile blank. Videos ask for a frame instead, at the item's picked cover.
  */
 @Composable
 fun MediaThumbnail(
@@ -41,10 +46,24 @@ fun MediaThumbnail(
     }
 }
 
-/** The tile's URI, or null while a burst resolves or when nothing resolves. */
+/** The tile's model, or null while a burst resolves or when nothing resolves. */
 @Composable
-private fun rememberThumbnailModel(item: GalleryItem): Uri? {
-    if (item.kind != Kind.BURST) return remember(item) { ItemUris.contentUri(item) }
+private fun rememberThumbnailModel(item: GalleryItem): Any? {
+    if (item.kind != Kind.BURST) {
+        val context = LocalContext.current
+        val uri = remember(item) { ItemUris.contentUri(item) } ?: return null
+        val isVideo = item.kind == Kind.VIDEO || item.kind == Kind.MOTION
+        return remember(context, uri, isVideo, item.coverMs) {
+            if (isVideo) {
+                ImageRequest.Builder(context)
+                    .data(uri)
+                    .videoFrameMillis(item.coverMs ?: FIRST_FRAME_MILLIS)
+                    .build()
+            } else {
+                uri
+            }
+        }
+    }
     val context = LocalContext.current
     val frame by produceState<Uri?>(initialValue = null, item) {
         val cover = BurstFrames.coverIndex(item.coverMs?.toInt(), null, item.frameCount ?: 0)
@@ -52,3 +71,6 @@ private fun rememberThumbnailModel(item: GalleryItem): Uri? {
     }
     return frame
 }
+
+/** Contact sheet frame for a video that never had a cover picked. */
+private const val FIRST_FRAME_MILLIS = 0L

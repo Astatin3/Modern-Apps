@@ -13,6 +13,8 @@ import com.vayunmathur.library.image.fetchers.ContentResolverFetcher
 import com.vayunmathur.library.image.fetchers.FetchResult
 import com.vayunmathur.library.image.fetchers.Fetcher
 import com.vayunmathur.library.image.fetchers.FileFetcher
+import com.vayunmathur.library.image.util.PayloadTooLargeException
+import com.vayunmathur.library.image.util.readBounded
 import com.vayunmathur.library.image.util.sha256
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -22,6 +24,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
+
+/**
+ * Largest payload [ImageLoader] will buffer when a fetcher can only offer a
+ * stream and the streaming decoder refused it.
+ *
+ * Sized for the small formats that need bytes (SVG) while refusing anything a
+ * local media file can reach: an unbounded read here met a 1.07 GB video take
+ * and OOM'd a 268 MB heap (gallery #0023).
+ */
+private const val MAX_STREAM_FALLBACK_BYTES = 8 * 1024 * 1024
 
 /**
  * Replacement for `coil.ImageLoader`. Uses:
@@ -266,11 +279,29 @@ class ImageLoader private constructor(
                 bitmapResult(decodedFromSource, scope, ImageResult.DataSource.DISK),
             )
         }
-        // ImageDecoder can't read it (an SVG, or a video whose frame
-        // decoder needs the bytes): fall back to the byte path.
-        scope.fetchedBytes = runCatching {
-            result.openStream()?.use { it.readBytes() }
-        }.getOrNull()
+        // ImageDecoder refused it. The byte path exists for small payloads it
+        // cannot stream (SVG), never for an unbounded local file: reading a
+        // video take whole meant a single tile asked for a 1.07 GB array and
+        // OOM'd the 268 MB heap (gallery #0023). A video now asks for a frame
+        // through `videoFrameMillis`; anything over the cap fails by size.
+        val stream = runCatching { result.openStream() }.getOrNull()
+        scope.fetchedBytes = if (stream == null) {
+            null
+        } else {
+            try {
+                stream.use { it.readBounded(MAX_STREAM_FALLBACK_BYTES) }
+            } catch (tooLarge: PayloadTooLargeException) {
+                return FetchOutcome.Resolved(
+                    ImageResult.Error(
+                        IOException(
+                            "Refusing to buffer ${tooLarge.size}+ bytes for a decode " +
+                                "(limit $MAX_STREAM_FALLBACK_BYTES): ${scope.request.data}",
+                            tooLarge,
+                        ),
+                    ),
+                )
+            }
+        }
         return FetchOutcome.PendingBytes
     }
 

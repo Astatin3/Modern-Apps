@@ -123,10 +123,12 @@ fun AsyncImage(
  * The decode size for a request, or null to leave the request unsized.
  *
  * An [explicitSize] set by the caller (including [Size.Original]) is returned
- * unchanged. Otherwise the layout constraints win when both dimensions are
- * bounded ([constraintWidth]/[constraintHeight] are pixels;
- * [Int.MAX_VALUE] means unbounded), then the measured layout size, then null —
- * unsized, in which case the decoder still caps the longest edge at its
+ * unchanged. Otherwise the layout constraints win ([constraintWidth]/
+ * [constraintHeight] are pixels; [Int.MAX_VALUE] means unbounded): both bounded
+ * gives the box, a single bounded axis gives a square of that edge — one bound
+ * is still a bound, and a fixed-height thumbnail row used to leave the request
+ * unsized. Only fully unbounded constraints fall back to the measured layout
+ * size, then to null, where the decoder caps the longest edge at its
  * original-size limit rather than decoding without bound.
  */
 internal fun deriveDecodeSize(
@@ -137,9 +139,15 @@ internal fun deriveDecodeSize(
     measuredHeight: Int,
 ): Size? {
     if (explicitSize != null) return explicitSize
-    if (constraintWidth in 1 until Int.MAX_VALUE && constraintHeight in 1 until Int.MAX_VALUE) {
-        return Size(constraintWidth, constraintHeight)
+    val boundedWidth = constraintWidth in 1 until Int.MAX_VALUE
+    val boundedHeight = constraintHeight in 1 until Int.MAX_VALUE
+    if (boundedWidth && boundedHeight) return Size(constraintWidth, constraintHeight)
+    val singleBound = when {
+        boundedWidth -> constraintWidth
+        boundedHeight -> constraintHeight
+        else -> 0
     }
+    if (singleBound > 0) return Size(singleBound, singleBound)
     if (measuredWidth > 0 && measuredHeight > 0) {
         return Size(measuredWidth, measuredHeight)
     }

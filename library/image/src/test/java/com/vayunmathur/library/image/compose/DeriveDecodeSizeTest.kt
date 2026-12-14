@@ -32,14 +32,22 @@ class DeriveDecodeSizeTest {
     }
 
     @Test
-    fun `unbounded constraints fall back to the measured layout size`() {
+    fun `a single bounded axis bounds the decode before layout is measured`() {
         assertEquals(
-            Size(180, 180),
-            deriveDecodeSize(null, constraintWidth = Int.MAX_VALUE, constraintHeight = 240, measuredWidth = 180, measuredHeight = 180),
+            Size(240, 240),
+            deriveDecodeSize(null, constraintWidth = Int.MAX_VALUE, constraintHeight = 240, measuredWidth = 0, measuredHeight = 0),
         )
         assertEquals(
+            Size(320, 320),
+            deriveDecodeSize(null, constraintWidth = 320, constraintHeight = Int.MAX_VALUE, measuredWidth = 0, measuredHeight = 0),
+        )
+    }
+
+    @Test
+    fun `fully unbounded constraints fall back to the measured layout size`() {
+        assertEquals(
             Size(180, 180),
-            deriveDecodeSize(null, constraintWidth = 320, constraintHeight = Int.MAX_VALUE, measuredWidth = 180, measuredHeight = 180),
+            deriveDecodeSize(null, constraintWidth = Int.MAX_VALUE, constraintHeight = Int.MAX_VALUE, measuredWidth = 180, measuredHeight = 180),
         )
     }
 
@@ -47,6 +55,5 @@ class DeriveDecodeSizeTest {
     fun `no usable layout size leaves the request unsized`() {
         assertNull(deriveDecodeSize(null, constraintWidth = Int.MAX_VALUE, constraintHeight = Int.MAX_VALUE, measuredWidth = 0, measuredHeight = 0))
         assertNull(deriveDecodeSize(null, constraintWidth = 0, constraintHeight = 0, measuredWidth = 0, measuredHeight = 0))
-        assertNull(deriveDecodeSize(null, constraintWidth = 320, constraintHeight = Int.MAX_VALUE, measuredWidth = 0, measuredHeight = 0))
     }
 }

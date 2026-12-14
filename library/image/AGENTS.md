@@ -16,7 +16,7 @@
 **Purpose:** Shared image pipeline — requests, memory/disk caches, fetchers (http/asset/file/content/bitmap/byte-array), bitmap/SVG/video-frame decoders, Compose `AsyncImage` + animated images, Coil compat shim.
 **How to use:** `AsyncImage` in Compose with an `ImageRequest`; custom sources add a `fetchers/Fetcher`; transforms via `Transformation`; percent sizing via `util/PercentSizing`.
 **Entry points:** `ImageLoader.kt` → `ImageRequest.kt` → `compose/AsyncImage.kt`.
-**Gotchas:** `coilcompat/` is a Coil compat shim, not a target for new code — new code uses this pipeline directly. Cache keys must include transformations or stale variants render.
+**Gotchas:** `coilcompat/` is a Coil compat shim, not a target for new code — new code uses this pipeline directly. Cache keys must include transformations or stale variants render. When a fetcher offers only a stream and the streaming decoder refuses it, `ImageLoader.sourceOutcome` buffers at most 8 MiB (`util/BoundedRead.kt`) — a video must be requested with `videoFrameMillis`, never as a plain URI: the old unbounded `readBytes()` fallback read a 1.07 GB take whole and OOM'd the caller (gallery #0023). `VideoFrameDecoder` fits the frame into the request box at the video's own aspect ratio (an exact box stretched a 16:9 frame), applies the container rotation the retriever leaves off, caps an unsized frame at 2048 px, and binds SAF document URIs through their file descriptor. `deriveDecodeSize` treats a single bounded layout axis as a square bound instead of leaving the request unsized.
 
 ## Key files
 - com/vayunmathur/library/image/ImageLoader.kt
@@ -39,6 +39,7 @@
 - com/vayunmathur/library/image/fetchers/ContentResolverFetcher.kt
 - com/vayunmathur/library/image/fetchers/BitmapFetcher.kt
 - com/vayunmathur/library/image/fetchers/ByteArrayFetcher.kt
+- com/vayunmathur/library/image/util/BoundedRead.kt
 - com/vayunmathur/library/image/util/PercentSizing.kt
 - com/vayunmathur/library/image/util/Sha256.kt
 
