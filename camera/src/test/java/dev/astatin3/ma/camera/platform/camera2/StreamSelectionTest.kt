@@ -94,6 +94,39 @@ class StreamSelectionTest {
         assertNull(StreamSelection.selectAnalysisSize(noYuv))
     }
 
+    @Test fun rawRingSkipsFullSensorOnlyStreamsOverTheBandwidthCap() {
+        val fullOnly = CharacteristicsFacade.fromFakeMap(
+            cameraId = "0",
+            hardwareLevel = android.hardware.camera2.CameraMetadata
+                .INFO_SUPPORTED_HARDWARE_LEVEL_3,
+            sizesByFormat = mapOf(
+                ImageFormat.RAW_SENSOR to listOf(Size(4656, 3496)),
+            ),
+            availableCapabilities = setOf(
+                android.hardware.camera2.CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW,
+            ),
+        ).snapshot
+        assertNull(StreamSelection.selectRawRingSize(fullOnly))
+        val plan = StreamSelection.planSessionStreams(
+            fullOnly, ringEnabled = true, rawEnabled = true,
+            ultraHdrEnabled = false, hasAnalysisConsumer = false,
+        )
+        assertNull(plan.raw)
+
+        val withUnderCap = CharacteristicsFacade.fromFakeMap(
+            cameraId = "0",
+            hardwareLevel = android.hardware.camera2.CameraMetadata
+                .INFO_SUPPORTED_HARDWARE_LEVEL_3,
+            sizesByFormat = mapOf(
+                ImageFormat.RAW_SENSOR to listOf(Size(4656, 3496), Size(4000, 3000)),
+            ),
+            availableCapabilities = setOf(
+                android.hardware.camera2.CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_RAW,
+            ),
+        ).snapshot
+        assertEquals(FrameSize(4000, 3000), StreamSelection.selectRawRingSize(withUnderCap))
+    }
+
     @Test fun limitedPlanIsGuaranteedComboOnly() {
         val snapshot = CharacteristicsFacade.fromFakeMap(
             cameraId = "0",

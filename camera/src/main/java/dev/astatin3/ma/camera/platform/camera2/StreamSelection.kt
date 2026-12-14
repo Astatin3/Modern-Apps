@@ -206,21 +206,20 @@ object StreamSelection {
     }
 
     /**
-     * The RAW ring size: the largest advertised RAW size, capped at
+     * The RAW ring size: the largest advertised RAW size at or under
      * [MAX_RAW_RING_PIXELS] — a full-sensor RAW ring at 8+ frames is a
-     * memory and HAL-bandwidth liability the night burst does not need,
-     * so the largest size at or under the cap wins, else the smallest
-     * over it. Null when the lens reports no RAW sizes.
+     * memory and HAL-bandwidth liability the night burst does not need
+     * (on a 16 MP-only HAL it drops the whole preview to ~16 fps), so an
+     * over-cap-only RAW stream yields no RAW ring. Null when the lens
+     * reports no RAW sizes or none fit the cap; RAW night then degrades
+     * to the existing YUV night path (see [NightRawPolicy]).
      */
     fun selectRawRingSize(snapshot: LensCharacteristicsSnapshot): FrameSize? {
         val raw = supportedRawSizes(snapshot)
         if (raw.isEmpty()) return null
-        val underCap = raw.filter { it.area.toLong() <= MAX_RAW_RING_PIXELS }
-        return if (underCap.isNotEmpty()) {
-            underCap.maxWithOrNull(compareBy({ it.area }, { it.width }, { it.height }))
-        } else {
-            raw.minWithOrNull(compareBy({ it.area }, { it.width }, { it.height }))
-        }
+        return raw
+            .filter { it.area.toLong() <= MAX_RAW_RING_PIXELS }
+            .maxWithOrNull(compareBy({ it.area }, { it.width }, { it.height }))
     }
 
     /** 1080p pixel budget: the LIMITED guaranteed-combination cap for PRIV/YUV targets. */
