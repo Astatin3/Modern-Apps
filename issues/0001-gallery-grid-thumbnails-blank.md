@@ -2,7 +2,7 @@
 
 Status: fixed
 Area: gallery
-Commit: 75030d0cd
+Commit: bf404fbc4
 
 ## Symptom
 
