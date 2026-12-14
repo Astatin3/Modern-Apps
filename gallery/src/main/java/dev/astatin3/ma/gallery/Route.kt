@@ -50,4 +50,29 @@ sealed interface Route : NavKey {
         val folderId: String,
         val itemId: String,
     ) : Route
+
+    /**
+     * Full-screen pager over [scope], opening at [startId].
+     *
+     * [scope] is `"all"` for the library, `"folder:<path>"` for a discovered
+     * folder, or `"user:<folderId>"` for a manual user folder — the listing the
+     * pager walks.
+     */
+    @Serializable
+    data class Viewer(
+        val scope: String,
+        val startId: String,
+    ) : Route
+
+    /** Metadata dialog for the item [id]. */
+    @Serializable
+    data class ItemInfo(
+        val id: String,
+    ) : Route
+
+    /** Delete confirmation for the item [id]. */
+    @Serializable
+    data class DeleteItem(
+        val id: String,
+    ) : Route
 }

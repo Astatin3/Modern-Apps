@@ -14,6 +14,7 @@ import dev.astatin3.ma.gallery.domain.coverMs
 import dev.astatin3.ma.gallery.domain.isBurst
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 
@@ -56,6 +57,9 @@ class RootsRepository(
 ) {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
 
+    /** Bumped by [refresh] so a re-scan re-emits despite no observed flow changing. */
+    private val refreshTick = MutableStateFlow(0L)
+
     /** Re-emits whenever the SAF grants, DB covers, user folders, or membership change. */
     val snapshots: Flow<GallerySnapshot> =
         combine(
@@ -63,9 +67,21 @@ class RootsRepository(
             repository.itemCovers,
             repository.userFolders,
             repository.userFolderEntries,
-        ) { trees, covers, userFolders, entries ->
+            refreshTick,
+        ) { trees, covers, userFolders, entries, _ ->
             discover(trees, covers, userFolders, entries)
         }.flowOn(Dispatchers.IO)
+
+    /**
+     * Re-runs discovery.
+     *
+     * The snapshot flow observes SAF grants and the Room index, not MediaStore
+     * or sidecar files, so a delete or a sidecar cover write asks for a rescan
+     * explicitly.
+     */
+    fun refresh() {
+        refreshTick.value += 1
+    }
 
     /** Items currently in the manual user folder [folderId], newest first. */
     fun userFolderItems(folderId: String): Flow<List<GalleryItem>> =

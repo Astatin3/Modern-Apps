@@ -44,4 +44,42 @@
     <!-- Remove-from-folder dialog. %1$s = the item name -->
     <string name="dialog_remove_item">Remove from folder</string>
     <string name="dialog_remove_item_message">\"%1$s\" will be removed from this folder.</string>
+
+    <!-- Viewer chrome and the key-frame scrubber. -->
+    <string name="viewer_live">LIVE</string>
+    <string name="action_info">Info</string>
+    <string name="action_share">Share</string>
+    <string name="action_save_frame">Save frame…</string>
+    <string name="action_delete">Delete</string>
+    <string name="info_title">Info</string>
+    <string name="info_name">Name</string>
+    <string name="info_folder">Folder</string>
+    <string name="info_kind">Type</string>
+    <string name="info_date">Date</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_frames">Frames</string>
+    <string name="kind_still">Photo</string>
+    <string name="kind_video">Video</string>
+    <string name="kind_motion">Motion photo</string>
+    <string name="kind_burst">Burst</string>
+    <string name="dialog_delete_item">Delete item</string>
+    <!-- Delete-item confirmation. %1$s = the item name -->
+    <string name="dialog_delete_item_message">Delete \"%1$s\"? This can\'t be undone.</string>
+    <string name="scrubber_title">Frames</string>
+    <string name="scrubber_set_cover">Set as cover</string>
+    <string name="scrubber_save_frame">Save frame</string>
+    <!-- Scrubber position for a burst. %1$d = current frame, %2$d = frame count -->
+    <string name="scrubber_frame_of">Frame %1$d of %2$d</string>
+    <!-- Scrubber position for a motion clip. %1$s = current time, %2$s = duration -->
+    <string name="scrubber_time_of">%1$s of %2$s</string>
+    <string name="cover_updated">Cover updated</string>
+    <string name="cover_local_only">Saved in this app only — folder access needed to write next to the file</string>
+    <string name="frame_saved">Frame saved</string>
+    <string name="frame_save_failed">Couldn\'t save frame</string>
+    <string name="share_failed">Nothing to share</string>
+    <string name="deleted">Deleted</string>
+    <string name="delete_cancelled">Not deleted</string>
+    <string name="delete_failed">Couldn\'t delete</string>
+    <string name="removed_from_folder">Removed from this folder</string>
 </resources>

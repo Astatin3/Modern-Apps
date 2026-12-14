@@ -35,6 +35,10 @@ class GalleryPrefs private constructor(
             .map { groupingOf(it) }
             .catch { emit(Grouping.ALL) }
 
+    /** Document ids the user marked as favorites. */
+    val favorites: Flow<Set<String>> =
+        prefs.stringSetFlow(KEY_FAVORITES).catch { emit(emptySet()) }
+
     /** Current SAF tree grant set, awaiting DataStore hydration. */
     suspend fun treeUris(): Set<String> =
         runCatching { prefs.getStringSetAwait(KEY_TREE_URIS) }.getOrDefault(emptySet())
@@ -59,11 +63,24 @@ class GalleryPrefs private constructor(
         prefs.setString(KEY_GROUPING, grouping.name)
     }
 
+    /** Adds or removes [id] from the favorite set. */
+    suspend fun setFavorite(
+        id: String,
+        favorite: Boolean,
+    ) {
+        if (favorite) {
+            prefs.addStringToSetIfAbsent(KEY_FAVORITES, id)
+        } else {
+            prefs.removeStringFromSetAwait(KEY_FAVORITES, id)
+        }
+    }
+
     /** Singleton access and the storage keys behind the typed properties. */
     companion object {
         private const val KEY_TREE_URIS = "gallery_tree_uris"
         private const val KEY_GRID_DENSITY = "gallery_grid_density"
         private const val KEY_GROUPING = "gallery_grouping"
+        private const val KEY_FAVORITES = "gallery_favorites"
 
         private const val DEFAULT_GRID_DENSITY = 4
         private const val MIN_GRID_DENSITY = 1

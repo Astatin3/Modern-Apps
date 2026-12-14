@@ -1,11 +1,17 @@
 package dev.astatin3.ma.gallery.ui
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 import com.vayunmathur.library.ui.DynamicTheme
@@ -17,6 +23,8 @@ import dev.astatin3.ma.gallery.domain.Grouping
 import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.ui.dialogs.CreateFolderDialog
 import dev.astatin3.ma.gallery.ui.dialogs.DeleteFolderDialog
+import dev.astatin3.ma.gallery.ui.dialogs.DeleteItemDialog
+import dev.astatin3.ma.gallery.ui.dialogs.ItemInfoDialog
 import dev.astatin3.ma.gallery.ui.dialogs.RemoveItemDialog
 import dev.astatin3.ma.gallery.ui.dialogs.RenameFolderDialog
 import java.time.OffsetDateTime
@@ -148,7 +156,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "1-gallery", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview1Gallery() {
+    fun Preview01Gallery() {
         DynamicTheme(darkTheme = true) {
             GalleryTabsScreen(
                 snapshot = fixtureSnapshot,
@@ -170,7 +178,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "2-folder-detail", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview2FolderDetail() {
+    fun Preview02FolderDetail() {
         DynamicTheme(darkTheme = true) {
             FolderDetailScreen(
                 title = "Camera",
@@ -187,7 +195,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "3-user-folder-detail", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview3UserFolderDetail() {
+    fun Preview03UserFolderDetail() {
         DynamicTheme(darkTheme = true) {
             FolderDetailScreen(
                 title = "Trip",
@@ -206,7 +214,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "4-pick-items", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview4PickItems() {
+    fun Preview04PickItems() {
         DynamicTheme(darkTheme = true) {
             PickItemsScreen(
                 pickerItems = fixtureItems,
@@ -221,7 +229,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "5-create-folder", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview5CreateFolder() {
+    fun Preview05CreateFolder() {
         DynamicTheme(darkTheme = true) {
             CreateFolderDialog(onCreate = {}, onDismiss = {})
         }
@@ -230,7 +238,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "6-rename-folder", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview6RenameFolder() {
+    fun Preview06RenameFolder() {
         DynamicTheme(darkTheme = true) {
             RenameFolderDialog(initialName = "Trip", onRename = {}, onDismiss = {})
         }
@@ -239,7 +247,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "7-delete-folder", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview7DeleteFolder() {
+    fun Preview07DeleteFolder() {
         DynamicTheme(darkTheme = true) {
             DeleteFolderDialog(name = "Trip", onDelete = {}, onDismiss = {})
         }
@@ -248,7 +256,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "8-remove-item", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview8RemoveItem() {
+    fun Preview08RemoveItem() {
         DynamicTheme(darkTheme = true) {
             RemoveItemDialog(name = "Beach sunset.jpg", onRemove = {}, onDismiss = {})
         }
@@ -257,7 +265,7 @@ class GalleryMetadataPreviews {
     @PreviewTest
     @Preview(name = "9-folders", device = PHONE, group = "phone", showSystemUi = true)
     @Composable
-    fun Preview9Folders() {
+    fun Preview09Folders() {
         DynamicTheme(darkTheme = true) {
             GalleryTabsScreen(
                 snapshot = fixtureSnapshot,
@@ -300,4 +308,98 @@ class GalleryMetadataPreviews {
             )
         }
     }
+
+    @PreviewTest
+    @Preview(name = "11-viewer", device = PHONE, group = "phone", showSystemUi = true)
+    @Composable
+    fun Preview11Viewer() {
+        DynamicTheme(darkTheme = true) {
+            ViewerScreen(
+                items = inFolder(CAMERA),
+                startId = "fixture-5",
+                favorites = setOf("fixture-5"),
+                onBack = {},
+                onToggleFavorite = { _, _ -> },
+                onInfo = {},
+                onDelete = {},
+                onSetCover = { _, _ -> },
+                painterOverride = PreviewPhotoPainter,
+            )
+        }
+    }
+
+    @PreviewTest
+    @Preview(name = "12-item-info", device = PHONE, group = "phone", showSystemUi = true)
+    @Composable
+    fun Preview12ItemInfo() {
+        DynamicTheme(darkTheme = true) {
+            ItemInfoDialog(item = fixtureItems[4], onDismiss = {})
+        }
+    }
+
+    @PreviewTest
+    @Preview(name = "13-delete-item", device = PHONE, group = "phone", showSystemUi = true)
+    @Composable
+    fun Preview13DeleteItem() {
+        DynamicTheme(darkTheme = true) {
+            DeleteItemDialog(
+                name = "Beach sunset.jpg",
+                removeFromFolder = false,
+                onDelete = {},
+                onDismiss = {},
+            )
+        }
+    }
+
+    @PreviewTest
+    @Preview(name = "14-motion-scrubber", device = PHONE, group = "phone", showSystemUi = true)
+    @Composable
+    fun Preview14MotionScrubber() {
+        DynamicTheme(darkTheme = true) {
+            MotionScrubberSheet(
+                item = fixtureItems.first { it.kind == Kind.BURST },
+                clip = null,
+                burstFrames = List(8) { index -> Uri.parse("content://fixture/frame/$index") },
+                currentCoverMs = 3L,
+                onSetCover = {},
+                onSaveFrame = {},
+                onDismiss = {},
+            )
+        }
+    }
+}
+
+/** Deterministic stand-in for the viewer's still; Layoutlib cannot decode MediaStore ids. */
+private object PreviewPhotoPainter : Painter() {
+    override fun DrawScope.onDraw() {
+        drawRect(
+            brush =
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF1F3A5F),
+                        Color(0xFF5DADE2),
+                        Color(0xFF1D4E3A),
+                    ),
+                ),
+        )
+        drawCircle(
+            color = Color(0xFFF4D03F),
+            radius = size.minDimension * 0.12f,
+            center = Offset(size.width * 0.72f, size.height * 0.28f),
+        )
+        val ridge =
+            Path().apply {
+                moveTo(0f, size.height * 0.78f)
+                lineTo(size.width * 0.32f, size.height * 0.5f)
+                lineTo(size.width * 0.55f, size.height * 0.7f)
+                lineTo(size.width * 0.75f, size.height * 0.52f)
+                lineTo(size.width, size.height * 0.72f)
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+        drawPath(path = ridge, color = Color(0xFF1B2631))
+    }
+
+    override val intrinsicSize: Size = Size.Unspecified
 }

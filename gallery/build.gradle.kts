@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":library:log"))
     implementation(libs.kotlinx.coroutines.android)
 
+    implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui.compose.material3)
 
