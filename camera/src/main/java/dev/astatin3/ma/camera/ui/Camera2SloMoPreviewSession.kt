@@ -20,6 +20,16 @@ import dev.astatin3.ma.camera.platform.toCustomRecordingConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * Owns the slo-mo viewfinder's Camera2 high-speed session and its shared
+ * recording core. Preview starts the core's preview drain as soon as the
+ * encoder surface is prepared, so the constrained HFR session never stalls
+ * on a full encoder input queue; a record press converts that drain into
+ * the muxed recording drain, and finalization releases the spent core,
+ * builds a fresh one and reopens the session with preview draining again.
+ * [close] closes the session and releases the core (which stops any
+ * preview drain) before shutting the executor down.
+ */
 internal class Camera2SloMoPreviewSession(
     private val context: Context,
     private val lensFacing: LensFacing?,
@@ -82,6 +92,9 @@ internal class Camera2SloMoPreviewSession(
                 if (encoderSurface == null) {
                     errorGate.report("slo-mo encoder surface unavailable")
                 } else {
+                    // The codec must consume the HFR frames during preview;
+                    // otherwise its input queue fills and the HAL freezes.
+                    liveCore.startPreviewDrain()
                     liveSession.open(liveCameraId, encoderSurface, event.surface)
                 }
             }
@@ -92,6 +105,7 @@ internal class Camera2SloMoPreviewSession(
                 if (encoderSurface == null) {
                     errorGate.report("slo-mo encoder surface unavailable")
                 } else {
+                    liveCore.startPreviewDrain()
                     liveSession.open(liveCameraId, encoderSurface, event.surface)
                 }
             }
@@ -155,6 +169,7 @@ internal class Camera2SloMoPreviewSession(
                 }
             }
         } catch (e: RuntimeException) {
+            Log.error("Camera2SloMoPreview", "slo-mo preview init threw", e)
             pendingInitError = "Camera2 slo-mo preview init failed for facing $lensFacing: ${e.message}"
         }
         if (closed) {
@@ -311,6 +326,7 @@ internal class Camera2SloMoPreviewSession(
             liveSession.close()
             val encoderSurface = fresh.prepareEncoderSurface()
             if (encoderSurface != null) {
+                fresh.startPreviewDrain()
                 liveSession.open(cameraId, encoderSurface, previewSurface)
             }
         }

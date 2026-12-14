@@ -62,7 +62,8 @@ internal fun HighSpeedSelection.toCustomRecordingConfig(): CustomRecordingConfig
  * Builds the shared codec/muxer/drain core for one Camera2 slo-mo
  * recording (piece 2 + 7): externally owned, so the constrained
  * high-speed session — not a regular engine session — drives it.
- * The caller prepares its encoder surface before opening the session.
+ * The caller prepares its encoder surface and starts its preview drain
+ * before opening the session.
  */
 internal fun buildCamera2SloMoRecordingCore(
     selection: HighSpeedSelection,

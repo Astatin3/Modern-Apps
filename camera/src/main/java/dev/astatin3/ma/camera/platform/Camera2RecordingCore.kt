@@ -32,6 +32,13 @@ import java.nio.ByteBuffer
  * [signalVideoEos]). The engine keeps that exact flow for its own regular
  * session; the slo-mo glue drives it from `Camera2HighSpeedSession`.
  *
+ * Video drains in two modes: [startPreviewDrain] starts the codec once and
+ * releases encoded frames during preview (remembering the one-time output
+ * format) so the high-speed session never stalls on a full input queue;
+ * [startDrain] stops that preview drain, hands the remembered format to the
+ * muxer, and becomes the sole drain owner for the recording. [release]
+ * stops the preview drain and releases the codec.
+ *
  * Ordering is enforced twice: [EncoderSurfaceHandoff] for the codec-first
  * surface handoff and [SharedRecordingCoreLifecycle] for drain/EOS/finalize.
  */
@@ -83,6 +90,15 @@ class Camera2RecordingCore(
     @Volatile private var draining = false
     private var drainThread: Thread? = null
     private var audioThread: Thread? = null
+
+    private var videoCodecStarted = false
+
+    /** Encoded frames are being discarded during preview (see [startPreviewDrain]). */
+    @Volatile private var previewDraining = false
+    private var previewDrainThread: Thread? = null
+
+    /** Replays the preview drain's one-time output format onto the recording muxer. */
+    private val previewHandoff = PreviewDrainHandoff<MediaFormat>()
 
     val isMuxerStarted: Boolean get() = muxerStarted
 
@@ -192,15 +208,87 @@ class Camera2RecordingCore(
         )
     }
 
+    @Synchronized
     fun startVideoCodec() {
-        videoCodec?.start()
+        if (videoCodecStarted) return
+        val codec = videoCodec ?: return
+        codec.start()
+        videoCodecStarted = true
     }
 
     fun markSessionStreaming() {
         encoderHandoff.markSessionStreaming()
     }
 
+    /**
+     * Starts draining encoded video frames during slo-mo preview. Starts the
+     * codec once and releases every output buffer without muxing, remembering
+     * the one-time `INFO_OUTPUT_FORMAT_CHANGED` format so [startDrain] can
+     * attach the video track when recording begins. Idempotent; stopped by
+     * [startDrain] and [release].
+     */
+    @Synchronized
+    @Suppress("TooGenericExceptionCaught")
+    fun startPreviewDrain() {
+        if (previewDrainThread != null) return
+        startVideoCodec()
+        previewDraining = true
+        previewDrainThread = Thread({
+            val bufferInfo = MediaCodec.BufferInfo()
+            var running = true
+            while (running && previewDraining) {
+                try {
+                    drainPreviewOutput(videoCodec, bufferInfo)
+                } catch (e: Exception) {
+                    // The preview drain must never throw out of its thread.
+                    Log.error("Camera2Recorder", "preview drain failed", e)
+                    running = false
+                }
+                if (running) {
+                    try {
+                        Thread.sleep(DRAIN_POLL_MS)
+                    } catch (_: InterruptedException) {
+                        running = false
+                    }
+                }
+            }
+        }, "Camera2RecorderPreviewDrain").apply { start() }
+    }
+
+    /** Releases preview-drain outputs; never throws out of the drain thread. */
+    private fun drainPreviewOutput(codec: MediaCodec?, info: MediaCodec.BufferInfo) {
+        codec ?: return
+        while (true) {
+            val index = try {
+                codec.dequeueOutputBuffer(info, 0)
+            } catch (_: IllegalStateException) {
+                return
+            }
+            when {
+                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ->
+                    previewHandoff.remember(codec.outputFormat)
+                index == MediaCodec.INFO_TRY_AGAIN_LATER -> return
+                index >= 0 -> codec.releaseOutputBuffer(index, false)
+                else -> return
+            }
+        }
+    }
+
+    @Synchronized
+    private fun stopPreviewDrain() {
+        previewDraining = false
+        val thread = previewDrainThread ?: return
+        try {
+            thread.join(DRAIN_JOIN_TIMEOUT_MS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        previewDrainThread = null
+    }
+
     fun startDrain() {
+        stopPreviewDrain()
+        attachRememberedVideoTrack()
         draining = true
         lifecycle.markDraining()
         drainThread = Thread({
@@ -212,6 +300,28 @@ class Camera2RecordingCore(
                 Thread.sleep(DRAIN_POLL_MS)
             }
         }, "Camera2RecorderDrain").apply { start() }
+    }
+
+    /**
+     * Adds the video track from the format the preview drain remembered.
+     * `INFO_OUTPUT_FORMAT_CHANGED` fires once per codec, so once preview
+     * consumed it the recording drain's loop never sees it again.
+     */
+    private fun attachRememberedVideoTrack() {
+        val m = muxer ?: return
+        if (videoTrackIndex >= 0) return
+        val format = previewHandoff.claimForMuxer() ?: return
+        videoTrackIndex = m.addTrack(format)
+        if (
+            !muxerStarted && MuxerStartPolicy.shouldStart(
+                hasVideoTrack = videoTrackIndex >= 0,
+                hasAudioTrack = audioTrackIndex >= 0,
+                audioEnabled = audioTrackExpected,
+            )
+        ) {
+            m.start()
+            muxerStarted = true
+        }
     }
 
     private fun drainCodec(codec: MediaCodec?, isVideo: Boolean, info: MediaCodec.BufferInfo) {
@@ -431,7 +541,9 @@ class Camera2RecordingCore(
         })
     }
 
+    @Synchronized
     fun release() {
+        stopPreviewDrain()
         draining = false
         try { audioRecord?.release() } catch (_: Exception) {}
         try { audioCodec?.stop() } catch (_: Exception) {}
@@ -455,6 +567,8 @@ class Camera2RecordingCore(
         videoBasePtsUs = -1L
         audioBasePtsUs = -1L
         videoFrameIndex = 0L
+        videoCodecStarted = false
+        previewHandoff.reset()
         drainThread = null
         audioThread = null
     }
@@ -466,5 +580,40 @@ class Camera2RecordingCore(
         private const val AUDIO_DEQUEUE_TIMEOUT_US = 10_000L
         private const val DRAIN_POLL_MS = 5L
         const val DRAIN_JOIN_TIMEOUT_MS = 2_000L
+    }
+}
+
+/**
+ * Handoff state from the preview drain to the recording muxer.
+ *
+ * `MediaCodec` reports its output format exactly once
+ * (`INFO_OUTPUT_FORMAT_CHANGED`). When preview drain consumes that event
+ * there is no muxer yet, so the format is remembered and claimed once by
+ * [Camera2RecordingCore.startDrain] to add the video track; without the
+ * replay the muxer would never get a track, and claiming twice would add
+ * duplicate tracks. Generic so the handoff is unit-testable without
+ * Android codec types.
+ */
+internal class PreviewDrainHandoff<T : Any> {
+    private var remembered: T? = null
+    private var claimed = false
+
+    @Synchronized
+    fun remember(format: T) {
+        if (!claimed) remembered = format
+    }
+
+    @Synchronized
+    fun claimForMuxer(): T? {
+        if (claimed) return null
+        val format = remembered ?: return null
+        claimed = true
+        return format
+    }
+
+    @Synchronized
+    fun reset() {
+        remembered = null
+        claimed = false
     }
 }
