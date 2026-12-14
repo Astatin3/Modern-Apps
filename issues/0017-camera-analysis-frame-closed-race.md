@@ -1,8 +1,8 @@
 # 0017 — Analysis frames are closed underneath their consumer during teardown
 
-Status: open
+Status: fixed
 Area: camera
-Commit: —
+Commit: 91f1c055c
 
 ## Symptom
 
@@ -31,3 +31,15 @@ already-invalidated image. The frame snapshot is taken at consumption time inste
 - Log lines above, captured on a Pixel 8a release build while switching Photo/Pano/Portrait.
 - `camera/src/main/java/dev/astatin3/ma/camera/platform/camera2/AnalysisImageSource.kt`
   (`ImageAnalysisFrame`, `AnalysisFrameDispatcher.dispatch`, `close`).
+
+## Fix
+
+`AnalysisFrameDispatcher` hands frames to the consumer inside a `FrameDeliveryFence` (a `ReentrantLock`
+around acquire/frame construction and the `onFrame` call); `close()` seals the fence before clearing
+the listener and closing the reader, so an in-flight consumer finishes first. A delivery queued
+before the seal closes its own frame without invoking the consumer, so every frame closes exactly
+once on the success, rejected, dropped and sealed paths. `ImageAnalysisFrame` captures width, height,
+timestamp, crop and planes eagerly instead of reading them lazily from a possibly freed `Image`.
+`AnalysisFrameDeliveryFenceTest` pins the ordering (seal waits for a running consumer, queued
+deliveries close unread, a sealed source refuses entries); `AnalysisImageSourceTest` and the QR tests
+still pass.

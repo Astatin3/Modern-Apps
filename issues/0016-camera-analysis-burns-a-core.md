@@ -1,8 +1,8 @@
 # 0016 — PHOTO viewfinder keeps a CPU core busy and frame times grow over time
 
-Status: open
+Status: fixed
 Area: camera
-Commit: —
+Commit: 91f1c055c
 
 ## Symptom
 
@@ -36,3 +36,15 @@ QR/barcode scanner:
   (`MOTION_FRAME_INTERVAL_MS`, per-frame luma, ZXing decode).
 - `camera/src/main/java/dev/astatin3/ma/camera/ui/CameraScreenEffects.kt` installs both the
   `PhotoAnalyzer` and the `QrBarcodeScanner` sink in PHOTO mode.
+
+## Fix
+
+`QrBarcodeScanner` now decodes a 2x2-subsampled luma image (`subsampleYPlaneTight`, honouring row and
+pixel strides) instead of copying and binarizing the full 1280x960 frame, cutting the copy and the
+binarized pixel count 4x while keeping the 250 ms cadence, format list, `TRY_HARDER`/`ALSO_INVERTED`
+and callback contract unchanged. The crop rect is mapped onto the sampled grid and quarter-turned
+frames are still retried transposed. Subsampling stays inside the scanner: panorama, bokeh and
+Motion-Photo consume the same analysis stream at full size, so the stream resolution is not capped.
+`SubsampleYPlaneTest` covers strides, odd sizes, tiny frames and invalid planes; the Robolectric
+QR tests still pass against the half-resolution decode. The Pixel 8a Camera2 analysis path could not
+be re-measured here (the attached OnePlus 5T runs CameraX for PHOTO).
