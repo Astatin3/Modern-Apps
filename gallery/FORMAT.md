@@ -8,13 +8,14 @@ SAF-granted folder); nothing depends on MediaStore-only fields.
 
 | Family | On-disk shape | Item identity | Cover |
 |---|---|---|---|
-| Flat still | `<name>.{jpg,jpeg,png,webp,avif,heic}` | the file | the image |
-| Flat video | `<name>.{mp4,mkv,webm,3gp}` | the file | decoded frame |
-| Classic motion (v0/XMP) | JPEG with `GCamera:MicroVideo=1`; clip = **last** `MicroVideoOffset` bytes of the file (offset = trailer length, per `MotionPhotoWriter`) | the JPEG | the JPEG |
-| Structured motion | `<name>.mp4` + `<name>.json` (+ optional `<name>.jpg` full-res still) | the `.mp4` | `json.coverMs` frame, else the still, else frame 0 |
-| Burst folder | dir with children `0000.<ext>`… contiguous 4-digit names (+ optional `meta.json`) | the directory | frame `meta.cover`, else `0000` |
+| Flat still | any MediaStore image row (typical `.jpg`, `.jpeg`, `.png`, `.webp`, `.heic`) | the file | the image |
+| Flat video | any MediaStore video row (typical `.mp4`, `.mkv`, `.webm`, `.3gp`) | the file | decoded frame |
+| Classic motion (v0/XMP) | JPEG whose XMP sets `GCamera:MicroVideo=1` (needs `MicroVideoOffset`) or `MotionPhoto=1` (needs `MotionPhotoOffset`, `MicroVideoOffset` or `Offset`); clip = **last** offset bytes of the file (offset = trailer length, per `MotionPhotoWriter`) | the JPEG | the JPEG |
+| Structured motion | `<name>.mp4` (extension case-insensitive) + `<name>.json` and/or an image sibling `<name>.<ext>` | the `.mp4` | `json.coverMs` (ms), default 0 |
+| Burst folder | dir with children `0000.<ext>`… contiguous 4-digit names (+ optional `meta.json`) | the directory | frame `meta.cover` (index), default 0 |
 
-`<name>.jpg` + `<name>.mp4` siblings with no json are structured motion with defaults (cover = still).
+Either the `<name>.json` sidecar or an image sibling marks the group; with neither, the `.mp4` reads
+as a plain video. The `.json` name is case-sensitive.
 
 A burst's cover is a **frame index**; every other cover is a **time in milliseconds**. The two are never
 converted into one another.
@@ -50,7 +51,8 @@ Fields (both formats):
   in the sidecar"; the reader then falls back to the app database and the default (time 0 / frame 0).
 - `still`, `capturedAt`, `intervalMs` and `clip` are optional. A value of the wrong JSON type reads as
   absent, never as an error.
-- Unknown keys are preserved verbatim on rewrite (read → patch known keys → write).
+- Unknown keys are preserved; a rewrite replaces only the cover key and re-serializes the JSON
+  (read → patch → write).
 
 Rules:
 - `coverMs` is clamped to `0..durationMs` when the duration is known, and to non-negative otherwise;
@@ -62,10 +64,11 @@ Rules:
 
 ## Discovery
 
-Roots: `DCIM/` (recursive) from MediaStore; persisted SAF tree grants are walked metadata-only for
-structured motion and bursts. A directory with ≥1 item is a folder. Folder list order: `DCIM/Camera`
-first, then alphabetical. Burst detection only inspects directories whose children include ≥2 files
-matching `^\d{4}\.(png|jpe?g|webp|avif)$`.
+Roots: `DCIM/` (recursive) on external volumes from MediaStore, plus the primary-storage base path
+of each persisted SAF grant; every persisted SAF tree is also walked metadata-only for structured
+motion and bursts. A directory with ≥1 item is a folder. Folder list order: `DCIM/Camera`
+first, then alphabetical. Burst detection requires at least two contiguous frames starting at
+`0000` and matching `^\d{4}\.(png|jpe?g|webp|avif)$`.
 
 ## Compatibility
 
