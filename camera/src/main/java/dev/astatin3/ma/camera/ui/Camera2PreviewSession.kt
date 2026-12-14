@@ -162,6 +162,13 @@ internal class Camera2PreviewSession(
             return
         }
         session = built
+        if (closed) {
+            // close() raced the install between the check above and the
+            // assignment: release the late session; close() is total, so
+            // teardown still runs inline after the holder shut the executor.
+            session = null
+            built?.close()
+        }
     }
 
     /**
@@ -249,6 +256,13 @@ internal class Camera2PreviewSession(
         }
         rebuildInFlight.set(false)
         session = built
+        if (closed) {
+            // close() raced the rebuild: do not leave a session installed
+            // after the holder released its executor, and never open on it.
+            session = null
+            built?.close()
+            return null
+        }
         // The bridge will not re-fire Available for the existing
         // texture, so open the rebuilt session on the live surface.
         val liveSurface = bridge.state.surface

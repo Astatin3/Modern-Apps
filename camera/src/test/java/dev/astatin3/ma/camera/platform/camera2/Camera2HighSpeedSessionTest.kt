@@ -230,4 +230,27 @@ class Camera2HighSpeedSessionTest {
             executor.shutdown()
         }
     }
+
+    /**
+     * Regression (issue 0020): Camera2SloMoPreviewSession builds the session
+     * off the main thread and may close the freshly built session after its
+     * holder already shut the shared executor down. close() must not throw
+     * then — it runs the same teardown inline so the capture session and
+     * device are still released.
+     */
+    @Test fun closeAfterExecutorShutdownTearsDownWithoutThrowing() {
+        val executor = Camera2Executor("HighSpeedSessionTest-close-after-shutdown")
+        val device = FakeDeviceHandle()
+        val driver = FakeDriver(device)
+        val session = Camera2HighSpeedSession(driver, executor, snapshot())
+        session.open("0", mock(Surface::class.java), mock(Surface::class.java))
+        executor.drain()
+        assertEquals(SessionState.STREAMING, session.state)
+        assertTrue(executor.shutdown(), "executor thread did not terminate")
+
+        session.close()
+        assertEquals(SessionState.CLOSED, session.state)
+        assertTrue(device.sessionHandle.closed)
+        assertTrue(device.closed)
+    }
 }

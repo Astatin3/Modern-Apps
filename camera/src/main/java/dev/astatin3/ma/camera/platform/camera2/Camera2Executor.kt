@@ -32,9 +32,21 @@ class Camera2Executor(
     fun isOnCameraThread(): Boolean = Looper.myLooper() == thread.looper
 
     override fun execute(command: Runnable) {
-        if (isShutdown || !handler.post(command)) {
+        if (!tryExecute(command)) {
             throw RejectedExecutionException("Camera2Executor is shut down")
         }
+    }
+
+    /**
+     * Non-throwing [execute]: submits [command] and returns true, or returns
+     * false without running it once the executor is shut down (or its looper
+     * rejected the post). Teardown callers use this and run the work inline
+     * on false, so a session closed after its owner shut the executor down
+     * still releases its outputs instead of throwing on the caller thread.
+     */
+    fun tryExecute(command: Runnable): Boolean {
+        if (isShutdown) return false
+        return handler.post(command)
     }
 
     /** Posts to the main thread; returns false (and drops the task) after shutdown. */

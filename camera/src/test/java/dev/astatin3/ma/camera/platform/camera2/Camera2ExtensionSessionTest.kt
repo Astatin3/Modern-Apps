@@ -322,4 +322,28 @@ class Camera2ExtensionSessionTest {
             executor.shutdown()
         }
     }
+
+    /**
+     * Regression (issue 0020): a session closed after its holder already shut
+     * the executor down (the night preview's dispose order, or a surface
+     * Destroyed event arriving after release) must still release the
+     * extension capture session, still output and device inline instead of
+     * throwing RejectedExecutionException.
+     */
+    @Test fun closeAfterExecutorShutdownTearsDownWithoutThrowing() {
+        val executor = Camera2Executor("ExtensionSessionTest-close-after-shutdown")
+        val device = FakeDeviceHandle()
+        val driver = FakeDriver(device)
+        val session = Camera2ExtensionSession(driver, executor, snapshot())
+        session.open("0", mock(Surface::class.java), FrameSize(1280, 720))
+        executor.drain()
+        assertEquals(SessionState.STREAMING, session.state)
+        assertTrue(executor.shutdown(), "executor thread did not terminate")
+
+        session.close()
+        assertEquals(SessionState.CLOSED, session.state)
+        assertTrue(device.sessionHandle.closed)
+        assertTrue(driver.stillOutput.closed)
+        assertTrue(device.closed)
+    }
 }

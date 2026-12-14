@@ -287,6 +287,28 @@ class Camera2SessionTest {
     }
 
     /**
+     * Regression (issue 0020, rapid mode switching): Camera2PreviewSession
+     * builds the session off the main thread and may call close() after its
+     * holder already shut the shared executor down. close() must not throw
+     * then — it runs the same teardown inline so the capture session and
+     * device are still released.
+     */
+    @Test fun closeAfterExecutorShutdownTearsDownWithoutThrowing() {
+        val executor = Camera2Executor("Camera2SessionTest-close-after-shutdown")
+        val driver = FakeDriver()
+        val session = newSession(driver, executor)
+        session.open("0", mock(Surface::class.java), FrameSize(1280, 720))
+        executor.drain()
+        assertEquals(SessionState.STREAMING, session.state)
+        assertTrue(executor.shutdown(), "executor thread did not terminate")
+
+        session.close()
+        assertEquals(SessionState.CLOSED, session.state)
+        assertTrue(driver.device.sessionHandleRef.closed)
+        assertTrue(driver.device.closed)
+    }
+
+    /**
      * Regression (resume-after-background): the pause surface bounce is
      * close() followed immediately by open() on the *same* session, while
      * the HAL has only initiated — not completed — the old device's close.

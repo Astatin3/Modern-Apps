@@ -117,30 +117,40 @@ class Camera2HighSpeedSession(
     /**
      * Tears the session down: bumps the generation first (so callbacks
      * already in flight go stale), then closes the capture session and the
-     * device. Idempotent. The encoder/preview surfaces are caller-owned
-     * and are not released here.
+     * device. Idempotent, and total: when the executor is already shut down
+     * the same teardown runs inline rather than throwing. The encoder/preview
+     * surfaces are caller-owned and are not released here.
      */
     fun close() {
-        executor.execute {
-            pendingOpen = null
-            if (stateMachine.state == SessionState.CLOSED) return@execute
-            val gen = stateMachine.beginTeardown()
-            runCatching { captureSession?.close() }
-            captureSession = null
-            val closingDevice = device
-            if (closingDevice != null) {
-                awaitingDeviceClosedGeneration =
-                    deviceCallbackGeneration?.takeIf { it != deviceClosedGeneration }
-                runCatching { closingDevice.close() }
-                    .onFailure { awaitingDeviceClosedGeneration = null }
-            }
-            device = null
-            dispatch(gen, SessionEvent.DEVICE_CLOSED)
-            if (stateMachine.state == SessionState.CLOSING) {
-                stateMachine.completeTeardown()
-            }
-            notifyState()
+        if (!executor.tryExecute { teardown() }) {
+            // The holder may have shut the executor down before this session
+            // was handed to close (build race), or a late surface event may
+            // close an opened session after release (issue 0020). Teardown
+            // must still run so the capture session and device are released:
+            // run the same generation-guarded body inline.
+            teardown()
         }
+    }
+
+    private fun teardown() {
+        pendingOpen = null
+        if (stateMachine.state == SessionState.CLOSED) return
+        val gen = stateMachine.beginTeardown()
+        runCatching { captureSession?.close() }
+        captureSession = null
+        val closingDevice = device
+        if (closingDevice != null) {
+            awaitingDeviceClosedGeneration =
+                deviceCallbackGeneration?.takeIf { it != deviceClosedGeneration }
+            runCatching { closingDevice.close() }
+                .onFailure { awaitingDeviceClosedGeneration = null }
+        }
+        device = null
+        dispatch(gen, SessionEvent.DEVICE_CLOSED)
+        if (stateMachine.state == SessionState.CLOSING) {
+            stateMachine.completeTeardown()
+        }
+        notifyState()
     }
 
     // -- internals (executor thread only) ------------------------------------

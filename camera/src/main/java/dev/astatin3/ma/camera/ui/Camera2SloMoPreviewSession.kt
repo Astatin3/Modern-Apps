@@ -179,6 +179,15 @@ internal class Camera2SloMoPreviewSession(
         }
         session = built
         core = builtCore
+        if (closed) {
+            // close() raced the install: release the late session/core;
+            // close() is total, so teardown still runs inline after the
+            // holder shut the executor.
+            session = null
+            core = null
+            built?.close()
+            builtCore?.release()
+        }
     }
 
     /** The record control the ViewModel drives; session/core stay owned here. */

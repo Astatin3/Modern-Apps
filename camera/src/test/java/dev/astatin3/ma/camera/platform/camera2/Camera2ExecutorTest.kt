@@ -55,6 +55,15 @@ class Camera2ExecutorTest {
         assertFalse(executor.postMain { fail("must not post after shutdown") })
     }
 
+    @Test fun tryExecuteReportsShutdownWithoutThrowing() {
+        val executor = Camera2Executor("Camera2ExecutorTest-try")
+        val ran = CountDownLatch(1)
+        assertTrue(executor.tryExecute { ran.countDown() }, "task was not accepted")
+        assertTrue(ran.await(5, TimeUnit.SECONDS), "task did not run")
+        assertTrue(executor.shutdown())
+        assertFalse(executor.tryExecute { fail("must not run after shutdown") })
+    }
+
     @Test fun closeDelegatesToShutdown() {
         val executor = Camera2Executor("Camera2ExecutorTest-close")
         executor.use {
