@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +70,11 @@ import kotlin.math.roundToInt
  *
  * Thumbnails are decoded with `MediaMetadataRetriever` on [kotlinx.coroutines.Dispatchers.IO]
  * at most [THUMB_COUNT] times per item, never on the main thread.
+ *
+ * [framePainter] is the preview-only seam: when non-null, burst tiles are painted
+ * from the given factory instead of decoding the frame URI, because Layoutlib
+ * cannot resolve MediaStore/burst content URIs. Production passes null, so real
+ * frames always win on device.
  */
 @Composable
 internal fun MotionScrubberSheet(
@@ -79,6 +85,7 @@ internal fun MotionScrubberSheet(
     onSetCover: (Long) -> Unit,
     onSaveFrame: (Long) -> Unit,
     onDismiss: () -> Unit,
+    framePainter: ((Int) -> Painter)? = null,
 ) {
     // DIALOG LOCAL EXCEPTION: the frame scrubber is page-local sub-state of the viewer, not a destination — it has no back-stack entry and dies with its page.
     val context = LocalContext.current
@@ -162,12 +169,21 @@ internal fun MotionScrubberSheet(
                                 selected = index == selectedThumb,
                                 onClick = { selection = index.toFloat() },
                             ) {
-                                AsyncImage(
-                                    model = frame,
-                                    contentDescription = null,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                )
+                                if (framePainter != null) {
+                                    Image(
+                                        painter = remember(index, framePainter) { framePainter(index) },
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                } else {
+                                    AsyncImage(
+                                        model = frame,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
                             }
                         }
                     }

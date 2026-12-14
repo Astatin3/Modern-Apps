@@ -359,14 +359,53 @@ class GalleryMetadataPreviews {
             MotionScrubberSheet(
                 item = fixtureItems.first { it.kind == Kind.BURST },
                 clip = null,
-                burstFrames = List(8) { index -> Uri.parse("content://fixture/frame/$index") },
+                burstFrames = List(PREVIEW_BURST_FRAMES) { index -> Uri.parse("content://fixture/frame/$index") },
                 currentCoverMs = 3L,
                 onSetCover = {},
                 onSaveFrame = {},
                 onDismiss = {},
+                framePainter = { index -> PreviewFilmstripPainter(index) },
             )
         }
     }
+}
+
+/**
+ * The preview's burst filmstrip, sized to the tiles that fit the sheet at [PHONE].
+ * Keeping this in step with the `Frame N of M` caption is what makes the
+ * screenshot self-consistent.
+ */
+private const val PREVIEW_BURST_FRAMES = 5
+
+/**
+ * Deterministic stand-in for a burst frame tile; Layoutlib cannot resolve the
+ * fixture content URIs, so each index paints its own gradient-and-landscape.
+ */
+private class PreviewFilmstripPainter(
+    private val index: Int,
+) : Painter() {
+    override fun DrawScope.onDraw() {
+        val palette = groupedPalette[index % groupedPalette.size]
+        drawRect(brush = Brush.verticalGradient(listOf(palette.first, palette.second)))
+        drawCircle(
+            color = Color(0xFFF4D03F),
+            radius = size.minDimension * 0.18f,
+            center = Offset(size.width * (0.2f + 0.15f * (index % 4)), size.height * 0.3f),
+        )
+        val ridge =
+            Path().apply {
+                moveTo(0f, size.height * 0.8f)
+                lineTo(size.width * (0.25f + 0.1f * (index % 3)), size.height * 0.5f)
+                lineTo(size.width * 0.6f, size.height * 0.72f)
+                lineTo(size.width, size.height * (0.6f + 0.05f * (index % 4)))
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+        drawPath(path = ridge, color = Color(0xFF1B2631))
+    }
+
+    override val intrinsicSize: Size = Size.Unspecified
 }
 
 /** Deterministic stand-in for the viewer's still; Layoutlib cannot decode MediaStore ids. */
