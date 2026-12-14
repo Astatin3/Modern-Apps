@@ -2,7 +2,6 @@ package dev.astatin3.ma.camera.platform
 
 import android.graphics.Bitmap
 import android.os.SystemClock
-import com.vayunmathur.library.log.Log
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -10,7 +9,7 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import dev.astatin3.ma.camera.domain.LumaPlaneMath
+import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.domain.PlaneView
 import dev.astatin3.ma.camera.platform.camera2.toBitmapFromPlanes
 
@@ -26,6 +25,7 @@ import dev.astatin3.ma.camera.platform.camera2.toBitmapFromPlanes
  * When [onMotionFrame] is supplied it also emits a copy of each frame (bitmap + timestamp +
  * rotation) so the ViewModel can maintain a Motion-Photo ring buffer off this same stream.
  */
+
 /**
  * Minimum gap between full ZXing decode attempts (ms). A held QR code still
  * resolves within a fraction of a second, while the analysis thread stops
@@ -55,17 +55,18 @@ class PhotoAnalyzer(
      */
     private val decodeQr: Boolean = true,
 ) {
-    private val reader = MultiFormatReader().apply {
-        // Restrict to 2D codes only. Without this, ZXing's default MultiFormatReader
-        // also decodes 1D linear barcodes (EAN/UPC/Code-128/ITF) which yield purely
-        // numeric strings. In landscape, horizontal scene edges mimic linear barcode
-        // bars and produce spurious numeric "QR" detections.
-        setHints(
-            mapOf(
-                DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE)
+    private val reader =
+        MultiFormatReader().apply {
+            // Restrict to 2D codes only. Without this, ZXing's default MultiFormatReader
+            // also decodes 1D linear barcodes (EAN/UPC/Code-128/ITF) which yield purely
+            // numeric strings. In landscape, horizontal scene edges mimic linear barcode
+            // bars and produce spurious numeric "QR" detections.
+            setHints(
+                mapOf(
+                    DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
+                ),
             )
-        )
-    }
+        }
 
     // Last-run timestamps for the cadence-capped ops below. analyze() runs on
     // the single analysis executor, so plain fields are sufficient.
@@ -120,7 +121,11 @@ class PhotoAnalyzer(
      * occur. Rotation is not applied: ZXing hunts finder patterns in
      * any orientation for the square 2D codes enabled here.
      */
-    private fun decodeQrBytes(bytes: ByteArray, width: Int, height: Int) {
+    private fun decodeQrBytes(
+        bytes: ByteArray,
+        width: Int,
+        height: Int,
+    ) {
         val source = PlanarYUVLuminanceSource(bytes, width, height, 0, 0, width, height, false)
         val bitmap = BinaryBitmap(HybridBinarizer(source))
         try {
@@ -166,7 +171,6 @@ class PhotoAnalyzer(
             Log.error("NightPreview", "PhotoAnalyzer onLuminance callback threw (was hidden)", e)
         }
     }
-
 }
 
 /**
@@ -175,11 +179,16 @@ class PhotoAnalyzer(
  * row padding and semi-planar layouts never shear the image. Null when
  * the plane cannot describe the full frame.
  */
-internal fun copyYPlaneTight(plane: PlaneView, width: Int, height: Int): ByteArray? {
+internal fun copyYPlaneTight(
+    plane: PlaneView,
+    width: Int,
+    height: Int,
+): ByteArray? {
     if (width <= 0 || height <= 0 || plane.rowStride <= 0 || plane.pixelStride <= 0) return null
     val buffer = plane.buffer.duplicate()
-    val last = (height - 1).toLong() * plane.rowStride +
-        (width - 1).toLong() * plane.pixelStride
+    val last =
+        (height - 1).toLong() * plane.rowStride +
+            (width - 1).toLong() * plane.pixelStride
     if (last >= buffer.limit()) return null
     val out = ByteArray(width * height)
     var offset = 0
@@ -193,6 +202,50 @@ internal fun copyYPlaneTight(plane: PlaneView, width: Int, height: Int): ByteArr
             for (col in 0 until width) {
                 out[offset++] = buffer.get(rowBase + col * plane.pixelStride)
             }
+        }
+    }
+    return out
+}
+
+/**
+ * Copies a Y plane into a tightly packed half-resolution greyscale image:
+ * every other column and every other row — `ceil(width / 2) x
+ * ceil(height / 2)` bytes — honouring the source strides like
+ * [copyYPlaneTight]. Null when the plane cannot describe the full frame.
+ *
+ * This is the live QR/barcode scanner's decode knob. With the PHOTO
+ * viewfinder idle, decoding the full 1280x960 luma every 250 ms with
+ * TRY_HARDER held the `Camera2Analysis` thread at 92.5 % of a core and
+ * `HeapTaskDaemon` at 37 % (the ~1.2 MB tight copy per attempt), driving
+ * `dumpsys gfxinfo` janky frames from 0.50 % to 4.59 % and the device to
+ * thermal status 1 over ~2 minutes. Sampling 2x2 cuts both the copy and the
+ * binarized pixel count 4x while codes stay decodable at half linear
+ * resolution.
+ *
+ * Subsampling stays scoped to the scanner: the same analysis frames feed
+ * panorama, bokeh and Motion-Photo consumers at full size, so capping the
+ * stream resolution would degrade them — the scalar knob is the sampling
+ * here, not the analysis output size.
+ */
+internal fun subsampleYPlaneTight(
+    plane: PlaneView,
+    width: Int,
+    height: Int,
+): ByteArray? {
+    if (width <= 0 || height <= 0 || plane.rowStride <= 0 || plane.pixelStride <= 0) return null
+    val buffer = plane.buffer.duplicate()
+    val last =
+        (height - 1).toLong() * plane.rowStride +
+            (width - 1).toLong() * plane.pixelStride
+    if (last >= buffer.limit()) return null
+    val outWidth = (width + 1) / 2
+    val outHeight = (height + 1) / 2
+    val out = ByteArray(outWidth * outHeight)
+    var offset = 0
+    for (row in 0 until outHeight) {
+        val rowBase = row * 2 * plane.rowStride
+        for (col in 0 until outWidth) {
+            out[offset++] = buffer.get(rowBase + col * 2 * plane.pixelStride)
         }
     }
     return out

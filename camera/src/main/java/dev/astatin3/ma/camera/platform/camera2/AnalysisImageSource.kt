@@ -6,11 +6,13 @@ import android.media.ImageReader
 import android.os.Handler
 import android.view.Surface
 import com.vayunmathur.library.log.Log
+import dev.astatin3.ma.camera.domain.FrameCrop
 import dev.astatin3.ma.camera.domain.PlaneView
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Static per-source metadata an [AnalysisImageSource] needs to stamp
@@ -72,10 +74,15 @@ fun interface AnalysisConsumer {
  * `ImageProxy.imageInfo`/`cropRect`.
  */
 fun AnalysisFrame.toBitmapFromPlanes(): android.graphics.Bitmap? {
-    val argb = dev.astatin3.ma.camera.domain.Yuv420ToArgb.convert(planes, width, height)
-        ?: return null
+    val argb =
+        dev.astatin3.ma.camera.domain.Yuv420ToArgb
+            .convert(planes, width, height)
+            ?: return null
     return android.graphics.Bitmap.createBitmap(
-        argb, width, height, android.graphics.Bitmap.Config.ARGB_8888,
+        argb,
+        width,
+        height,
+        android.graphics.Bitmap.Config.ARGB_8888,
     )
 }
 
@@ -87,6 +94,7 @@ fun AnalysisFrame.toBitmapFromPlanes(): android.graphics.Bitmap? {
  */
 interface AnalysisOutput : AutoCloseable {
     val surface: Surface
+
     override fun close()
 }
 
@@ -131,12 +139,19 @@ class FrameDropGate {
  * frame stays open while the consumer runs and is closed on every path —
  * an unclosed ImageReader image exhausts the reader's image pool and stalls
  * the stream, the same failure mode as an unclosed CameraX proxy.
+ *
+ * Delivery is fenced against teardown ([seal]): the consumer call holds
+ * [FrameDeliveryFence]'s lock and sealing takes it, so the reader cannot
+ * free an image under a running consumer. A task that loses the race is not
+ * consumed; it only closes its frame.
  */
 class AnalysisFrameDispatcher(
     private val consumer: AnalysisConsumer,
     private val executor: Executor,
     val gate: FrameDropGate = FrameDropGate(),
 ) {
+    internal val fence = FrameDeliveryFence()
+
     /** Returns true when the frame was accepted for delivery. */
     fun dispatch(frame: AnalysisFrame): Boolean {
         if (!gate.tryBeginDelivery()) {
@@ -145,6 +160,14 @@ class AnalysisFrameDispatcher(
         }
         return try {
             executor.execute {
+                if (!fence.enter()) {
+                    // Teardown sealed the source before this task ran: never
+                    // hand the consumer a frame it cannot hold open, but the
+                    // acquired image still has to be closed.
+                    closeQuietly(frame)
+                    gate.endDelivery()
+                    return@execute
+                }
                 try {
                     consumer.onFrame(frame)
                 } catch (e: IllegalStateException) {
@@ -153,6 +176,7 @@ class AnalysisFrameDispatcher(
                     Log.error("AnalysisImageSource", "consumer threw", e)
                 } finally {
                     closeQuietly(frame)
+                    fence.exit()
                     gate.endDelivery()
                 }
             }
@@ -165,6 +189,14 @@ class AnalysisFrameDispatcher(
         }
     }
 
+    /**
+     * Blocks until an in-flight [AnalysisConsumer.onFrame] returns, then
+     * refuses every later delivery (a queued task closes its frame without
+     * invoking the consumer). Teardown calls this before closing the reader,
+     * so no image is freed under a consumer.
+     */
+    internal fun seal() = fence.seal()
+
     private fun closeQuietly(frame: AnalysisFrame) {
         try {
             frame.close()
@@ -174,34 +206,73 @@ class AnalysisFrameDispatcher(
     }
 }
 
+/**
+ * The teardown/dispatch ordering gate, kept free of Android types so the
+ * ordering is unit-testable on a plain JVM.
+ *
+ * [enter] takes an exclusive lock that the dispatcher holds across the
+ * consumer call; [seal] acquires the same lock, so it returns only once the
+ * in-flight consumer has finished (or immediately when none is running) and
+ * every later [enter] is refused. Losing entries must still close their own
+ * frame — [seal] never touches frames.
+ */
+internal class FrameDeliveryFence {
+    private val lock = ReentrantLock()
+    private var sealed = false
+
+    /** Locks the fence for one consumer call; false (lock released) once sealed. */
+    fun enter(): Boolean {
+        lock.lock()
+        if (sealed) {
+            lock.unlock()
+            return false
+        }
+        return true
+    }
+
+    fun exit() {
+        lock.unlock()
+    }
+
+    fun seal() {
+        lock.lock()
+        try {
+            sealed = true
+        } finally {
+            lock.unlock()
+        }
+    }
+}
+
 /** [AnalysisFrame] over a Camera2 [Image]; duplicates buffers so position state is private. */
 private class ImageAnalysisFrame(
     private val image: Image,
     private val metadata: AnalysisFrameMetadata,
 ) : AnalysisFrame {
-    override val width: Int get() = image.width
-    override val height: Int get() = image.height
-    override val timestampNs: Long get() = image.timestamp
+    override val width: Int = image.width
+    override val height: Int = image.height
+    override val timestampNs: Long = image.timestamp
 
     override val rotationDegrees: Int
-        get() = dev.astatin3.ma.camera.domain.AnalysisRotation.rotationDegrees(
-            metadata.sensorOrientationDegrees,
-            metadata.displayRotationDegrees(),
-            metadata.lensFacing,
-        )
+        get() =
+            dev.astatin3.ma.camera.domain.AnalysisRotation.rotationDegrees(
+                metadata.sensorOrientationDegrees,
+                metadata.displayRotationDegrees(),
+                metadata.lensFacing,
+            )
 
-    override val cropRect: dev.astatin3.ma.camera.domain.FrameCrop
-        get() = dev.astatin3.ma.camera.domain.FrameCrop.fullFrame(image.width, image.height)
+    override val cropRect: FrameCrop = FrameCrop.fullFrame(width, height)
 
-    override val planes: List<PlaneView> = image.planes.map { plane ->
-        PlaneView(
-            buffer = plane.buffer.duplicate(),
-            rowStride = plane.rowStride,
-            pixelStride = plane.pixelStride,
-            width = image.width,
-            height = image.height,
-        )
-    }
+    override val planes: List<PlaneView> =
+        image.planes.map { plane ->
+            PlaneView(
+                buffer = plane.buffer.duplicate(),
+                rowStride = plane.rowStride,
+                pixelStride = plane.pixelStride,
+                width = width,
+                height = height,
+            )
+        }
 
     override val yPlane: PlaneView get() = planes[0]
 
@@ -220,6 +291,11 @@ private class ImageAnalysisFrame(
  * are never queued — a stale analysis frame has no value to luma or motion
  * consumers, and queueing would only add latency to the latest one.
  *
+ * Teardown ordering: [close] seals the dispatcher before closing the reader,
+ * so an in-flight consumer finishes while its image is still open. Images
+ * that arrive after the seal are never acquired; a delivery whose executor
+ * task lost the race is closed exactly once without reaching the consumer.
+ *
  * Ownership: whoever constructs this owns it and must call [close] when the
  * session ends. The reader's [surface] is the capture-session target.
  */
@@ -234,7 +310,6 @@ class AnalysisImageSource(
     /** Executor this source owns (shut down by [close]); null when borrowed. */
     private val ownedExecutor: java.util.concurrent.ExecutorService? = null,
 ) : AnalysisOutput {
-
     private val reader: ImageReader =
         ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, maxImages)
     private val dispatcher = AnalysisFrameDispatcher(consumer, executor)
@@ -250,16 +325,28 @@ class AnalysisImageSource(
     }
 
     private fun onImageAvailable(reader: ImageReader) {
-        val image = try {
-            reader.acquireLatestImage()
-        } catch (e: IllegalStateException) {
-            Log.error("AnalysisImageSource", "acquireLatestImage threw", e)
-            null
-        } ?: return
-        dispatcher.dispatch(ImageAnalysisFrame(image, metadata))
+        // Acquire and build the frame under the fence: once close() seals,
+        // the reader may free its buffers, so an image must not be picked up
+        // (or read into a frame) after that point.
+        if (!dispatcher.fence.enter()) return
+        try {
+            val image =
+                try {
+                    reader.acquireLatestImage()
+                } catch (e: IllegalStateException) {
+                    Log.error("AnalysisImageSource", "acquireLatestImage threw", e)
+                    null
+                } ?: return
+            dispatcher.dispatch(ImageAnalysisFrame(image, metadata))
+        } finally {
+            dispatcher.fence.exit()
+        }
     }
 
     override fun close() {
+        // Waits for the running consumer (and any listener critical section)
+        // before the reader frees image buffers those threads may be reading.
+        dispatcher.seal()
         try {
             reader.setOnImageAvailableListener(null, null)
         } catch (e: IllegalStateException) {
