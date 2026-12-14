@@ -29,6 +29,7 @@ class Camera2ExtensionSessionTest {
     private class FakeExtensionHandle : CaptureSessionHandle {
         val repeating = mutableListOf<ResolvedRequestParams>()
         val stills = mutableListOf<Pair<ResolvedStillParams, Surface>>()
+        var stillCallback: StillResultCallback? = null
         var closed = false
         override fun setRepeatingPreview(params: ResolvedRequestParams, target: Surface) {
             repeating += params
@@ -39,6 +40,7 @@ class Camera2ExtensionSessionTest {
             callback: StillResultCallback,
         ) {
             stills += params to stillTarget
+            stillCallback = callback
             callback.onCompleted(
                 RawStillMetadata(sensorTimestampNs = 99L, iso = 3200, exposureTimeNs = 33_000_000L),
             )
@@ -199,6 +201,42 @@ class Camera2ExtensionSessionTest {
             assertEquals(SessionState.CLOSED, session.state)
             assertTrue(device.sessionHandle.closed)
             assertTrue(device.closed)
+        } finally {
+            executor.shutdown()
+        }
+    }
+
+    @Test fun captureReportsStartOnceThroughStillCallback() {
+        val executor = Camera2Executor("ExtensionSessionTest-start")
+        try {
+            val device = FakeDeviceHandle()
+            val driver = FakeDriver(device)
+            val session = Camera2ExtensionSession(driver, executor, snapshot())
+            session.open("0", mock(Surface::class.java), FrameSize(1280, 720))
+            executor.drain()
+
+            var startCount = 0
+            val captured = mutableListOf<CapturedStill>()
+            session.capture(object : Camera2ExtensionSession.StillCallback {
+                override fun onCaptureStarted() { startCount++ }
+                override fun onStillCaptured(still: CapturedStill) { captured += still }
+                override fun onStillFailed(message: String) {}
+            })
+            executor.drain()
+            assertEquals(0, startCount)
+
+            executor.execute { device.sessionHandle.stillCallback!!.onCaptureStarted() }
+            executor.drain()
+            assertEquals(1, startCount)
+
+            // Delivery does not report a second start.
+            driver.stillOutput.emitJpeg(byteArrayOf(1), 4032, 3024)
+            executor.drain()
+            assertEquals(1, startCount)
+            assertEquals(1, captured.size)
+
+            session.close()
+            executor.drain()
         } finally {
             executor.shutdown()
         }

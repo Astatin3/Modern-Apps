@@ -260,6 +260,8 @@ class StillCaptureTest {
     private class RecordingStillCallback : Camera2Session.StillCallback {
         val captured = mutableListOf<CapturedStill>()
         val failures = mutableListOf<String>()
+        var startCount = 0
+        override fun onCaptureStarted() { startCount++ }
         override fun onStillCaptured(still: CapturedStill) { captured += still }
         override fun onStillFailed(message: String) { failures += message }
     }
@@ -352,6 +354,32 @@ class StillCaptureTest {
             session.close()
             executor.drain()
             assertTrue(output.closed)
+        } finally {
+            executor.shutdown()
+        }
+    }
+
+    @Test fun sessionReportsStartThroughStillCallbackExactlyOnce() {
+        val executor = Camera2Executor("StillCaptureTest-start")
+        try {
+            val handle = FakeSessionHandle()
+            val output = FakeStillOutput()
+            val session = streamingSession(executor, handle, output)
+            val callback = RecordingStillCallback()
+            session.capture(callback, displayRotationDegrees = 0, mirrored = false)
+            executor.drain()
+            assertEquals(0, callback.startCount)
+
+            handle.stillCallback!!.onCaptureStarted()
+            executor.drain()
+            assertEquals(1, callback.startCount)
+
+            // Completion delivers the still without reporting another start.
+            completeStill(executor, handle, output, byteArrayOf(1))
+            assertEquals(1, callback.startCount)
+            assertEquals(1, callback.captured.size)
+            session.close()
+            executor.drain()
         } finally {
             executor.shutdown()
         }

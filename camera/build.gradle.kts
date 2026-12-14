@@ -109,6 +109,7 @@ rustNativeTests {
             "dev.astatin3.ma.camera.platform.CameraSessionBindRetryTest",
             "dev.astatin3.ma.camera.platform.CameraSessionsExtraTest",
             "dev.astatin3.ma.camera.platform.CameraSettingsExtraTest",
+            "dev.astatin3.ma.camera.platform.CameraShutterCueTest",
             "dev.astatin3.ma.camera.platform.CameraViewModelLogicTest",
             "dev.astatin3.ma.camera.platform.CaptureProcessingMathTest",
             "dev.astatin3.ma.camera.platform.CaptureRoutingExtraTest",

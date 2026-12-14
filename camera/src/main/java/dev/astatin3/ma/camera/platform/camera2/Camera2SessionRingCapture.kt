@@ -62,6 +62,9 @@ fun Camera2Session.captureFromRing(
                         val started = session.captureReprocess(
                             params, output.surface, held,
                             object : StillResultCallback {
+                                override fun onCaptureStarted() =
+                                    pending.callback.onCaptureStarted()
+
                                 override fun onCompleted(metadata: RawStillMetadata) =
                                     onStillResult(pending, metadata)
 
@@ -86,6 +89,8 @@ fun Camera2Session.captureFromRing(
                     startStillCapture(callback, displayRotationDegrees, mirrored)
                     return@execute
                 }
+                // The frame was already exposed; this is the cue for serving it.
+                callback.onCaptureStarted()
                 callback.onStillCaptured(
                     CapturedStill(
                         jpegBytes = jpeg,

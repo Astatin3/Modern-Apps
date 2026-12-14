@@ -125,6 +125,8 @@ class ReprocessRingSessionTest {
     private class RecordingCallback : Camera2Session.StillCallback {
         val captured = mutableListOf<CapturedStill>()
         val failures = mutableListOf<String>()
+        var startCount = 0
+        override fun onCaptureStarted() { startCount++ }
         override fun onStillCaptured(still: CapturedStill) { captured += still }
         override fun onStillFailed(message: String) { failures += message }
     }
@@ -259,6 +261,7 @@ class ReprocessRingSessionTest {
             assertTrue(callback.captured.single().jpegBytes.contentEquals(byteArrayOf(7, 7, 7)))
             assertEquals(200L, callback.captured.single().metadata.sensorTimestampNs)
             assertEquals(0, handle.stillRequests.size) // no fresh exposure was requested
+            assertEquals(1, callback.startCount) // serving the exposed frame is the cue
             assertEquals(1, nearer.encodes.get())
             assertEquals(1, nearer.closes.get())
             assertEquals(0, older.encodes.get())
@@ -279,12 +282,17 @@ class ReprocessRingSessionTest {
             executor.drain()
             assertEquals(1, handle.reprocessFrames.size)
             assertEquals(0, frame.encodes.get()) // HAL reprocess, not direct encode
+            assertEquals(0, callback.startCount) // HAL has not reported the start yet
+            handle.reprocessCallback!!.onCaptureStarted()
+            executor.drain()
+            assertEquals(1, callback.startCount)
             // JPEG arrives through the still output, result through the callback.
             still.emit(byteArrayOf(1, 2))
             handle.reprocessCallback!!.onCompleted(RawStillMetadata(sensorTimestampNs = 200, iso = 100))
             executor.drain()
             assertEquals(1, callback.captured.size)
             assertEquals(100, callback.captured.single().metadata.iso)
+            assertEquals(1, callback.startCount)
             session.close(); executor.drain()
         } finally { executor.shutdown() }
     }
@@ -301,6 +309,7 @@ class ReprocessRingSessionTest {
             executor.drain()
             assertEquals(1, handle.reprocessFrames.size)
             assertEquals(1, callback.captured.size) // same frame, direct-encoded
+            assertEquals(1, callback.startCount)
             assertEquals(0, handle.stillRequests.size)
             session.close(); executor.drain()
         } finally { executor.shutdown() }

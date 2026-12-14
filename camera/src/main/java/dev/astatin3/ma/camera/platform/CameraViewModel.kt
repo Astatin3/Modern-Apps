@@ -277,7 +277,7 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     internal val isCapturingMutable = MutableStateFlow(false)
     val isCapturing = isCapturingMutable.asStateFlow()
 
-    // Fires when the sensor starts exposing a still (CameraX onCaptureStarted), so the viewfinder
+    // Fires when the sensor starts exposing a still (Camera2 onCaptureStarted), so the viewfinder
     // can flash at the real moment of capture instead of when the file lands (#914).
     internal val shutterFeedbackMutable = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val shutterFeedback = shutterFeedbackMutable.asSharedFlow()

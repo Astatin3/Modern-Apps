@@ -109,8 +109,11 @@ internal fun CameraViewModel.tryCaptureCamera2Still(): Boolean {
     // zoom/torch/EV/metering already live on the session.
     session.setFlashSetting(flashModeMutable.value.toFlashSetting())
     val mirrored = mirrorCaptures
-    emitShutterFeedback()
     val stillCallback = object : Camera2Session.StillCallback {
+            override fun onCaptureStarted() {
+                emitShutterFeedback()
+            }
+
             override fun onStillCaptured(still: CapturedStill) {
                 onCamera2StillCaptured(still) { uri ->
                     isCapturingMutable.value = false

@@ -23,7 +23,7 @@ private const val FLASH_HOLD_MS = 60L
 private const val FLASH_ALPHA = 0.6f
 
 /**
- * Briefly dims the viewfinder each time [captureEvents] fires (CameraX onCaptureStarted), the
+ * Briefly dims the viewfinder each time [captureEvents] fires (Camera2 onCaptureStarted), the
  * stock-camera cue that the picture was taken at that moment. The shutter no longer stays
  * pressed until the Motion Photo clip is saved (#914), so this is the "got it" signal.
  */

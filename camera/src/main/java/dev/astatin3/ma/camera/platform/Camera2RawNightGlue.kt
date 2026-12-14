@@ -49,7 +49,6 @@ internal fun CameraViewModel.tryCaptureCamera2RawNight(): Boolean {
         )
         return false
     }
-    emitShutterFeedback()
     session.captureRawBurst(
         count = RawNightMerger.RAW_BURST_COUNT,
         callback = object : Camera2Session.RawBurstCallback {
@@ -57,6 +56,7 @@ internal fun CameraViewModel.tryCaptureCamera2RawNight(): Boolean {
                 frames: List<dev.astatin3.ma.camera.platform.camera2.RawHeldFrame>,
                 metas: List<dev.astatin3.ma.camera.platform.camera2.RingFrameMeta>,
             ) {
+                emitShutterFeedback()
                 viewModelScope.launch {
                     val uri = withContext(Dispatchers.Default) {
                         try {

@@ -111,6 +111,9 @@ interface DeviceHandle {
 
 /** Callbacks for one [CaptureSessionHandle.captureStill] call. */
 interface StillResultCallback {
+    /** The sensor started exposing this request (HAL `onCaptureStarted`). */
+    fun onCaptureStarted() {}
+
     fun onCompleted(metadata: RawStillMetadata)
     fun onFailed(message: String)
 }
@@ -590,6 +593,14 @@ private class AndroidExtensionSessionHandle(
             builder.build(),
             executor,
             object : CameraExtensionSession.ExtensionCaptureCallback() {
+                override fun onCaptureStarted(
+                    session: CameraExtensionSession,
+                    request: CaptureRequest,
+                    timestamp: Long,
+                ) {
+                    callback.onCaptureStarted()
+                }
+
                 override fun onCaptureResultAvailable(
                     session: CameraExtensionSession,
                     request: CaptureRequest,
@@ -688,6 +699,15 @@ private class AndroidCaptureSessionHandle(
             session.capture(
                 builder.build(),
                 object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureStarted(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        timestamp: Long,
+                        frameNumber: Long,
+                    ) {
+                        callback.onCaptureStarted()
+                    }
+
                     override fun onCaptureCompleted(
                         session: CameraCaptureSession,
                         request: CaptureRequest,
@@ -731,6 +751,15 @@ private class AndroidCaptureSessionHandle(
         session.capture(
             builder.build(),
             object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureStarted(
+                    session: CameraCaptureSession,
+                    request: CaptureRequest,
+                    timestamp: Long,
+                    frameNumber: Long,
+                ) {
+                    callback.onCaptureStarted()
+                }
+
                 override fun onCaptureCompleted(
                     session: CameraCaptureSession,
                     request: CaptureRequest,

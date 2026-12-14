@@ -99,10 +99,13 @@ internal fun CameraViewModel.tryCaptureCamera2NightExtension(): Boolean {
         },
     )
     val mirrored = mirrorCaptures
-    emitShutterFeedback()
     session.capture(
         mirrored = mirrored,
         callback = object : Camera2ExtensionSession.StillCallback {
+            override fun onCaptureStarted() {
+                emitShutterFeedback()
+            }
+
             override fun onStillCaptured(still: CapturedStill) {
                 onCamera2StillCaptured(still) { uri ->
                     isCapturingMutable.value = false
