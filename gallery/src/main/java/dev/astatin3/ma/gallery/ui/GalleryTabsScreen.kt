@@ -8,10 +8,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.vayunmathur.library.ui.AppScaffold
 import com.vayunmathur.library.ui.FloatingActionButton
 import com.vayunmathur.library.ui.IconAdd
+import com.vayunmathur.library.ui.IconButton
 import com.vayunmathur.library.ui.IconFolder
+import com.vayunmathur.library.ui.IconNewFolder
 import com.vayunmathur.library.ui.IconPhotoLibrary
 import com.vayunmathur.library.ui.IconSearch
 import com.vayunmathur.library.ui.ScaffoldSearch
@@ -19,6 +23,7 @@ import com.vayunmathur.library.util.BottomNavBar
 import com.vayunmathur.library.util.BottomNavBarItem
 import dev.astatin3.ma.gallery.R
 import dev.astatin3.ma.gallery.data.GallerySnapshot
+import dev.astatin3.ma.gallery.data.SourceFolder
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Grouping
 
@@ -46,6 +51,9 @@ fun GalleryTabsScreen(
     onCreateFolder: () -> Unit,
     onRenameUserFolder: (String) -> Unit,
     onDeleteUserFolder: (String) -> Unit,
+    sourceFolders: List<SourceFolder>,
+    onAddSourceFolder: () -> Unit,
+    onRemoveSourceFolder: (String) -> Unit,
     modifier: Modifier = Modifier,
     isRefreshing: Boolean = false,
     initialTab: GalleryTab = GalleryTab.LIBRARY,
@@ -80,6 +88,17 @@ fun GalleryTabsScreen(
             if (selectedTab == GalleryTab.FOLDERS) {
                 FloatingActionButton(onClick = onCreateFolder) {
                     IconAdd()
+                }
+            }
+        },
+        actions = {
+            if (selectedTab == GalleryTab.FOLDERS) {
+                val addFolder = stringResource(R.string.action_add_folder)
+                IconButton(
+                    onClick = onAddSourceFolder,
+                    modifier = Modifier.semantics { contentDescription = addFolder },
+                ) {
+                    IconNewFolder()
                 }
             }
         },
@@ -122,10 +141,12 @@ fun GalleryTabsScreen(
             GalleryTab.FOLDERS ->
                 FoldersScreen(
                     snapshot = snapshot,
+                    sourceFolders = sourceFolders,
                     onOpenFolder = onOpenFolder,
                     onOpenUserFolder = onOpenUserFolder,
                     onRenameUserFolder = onRenameUserFolder,
                     onDeleteUserFolder = onDeleteUserFolder,
+                    onRemoveSourceFolder = onRemoveSourceFolder,
                     modifier = Modifier.padding(padding),
                     isRefreshing = isRefreshing,
                     thumbnail = thumbnail,

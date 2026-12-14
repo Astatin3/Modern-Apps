@@ -2,6 +2,8 @@ package dev.astatin3.ma.gallery
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -30,6 +32,8 @@ import dev.astatin3.ma.gallery.data.GallerySnapshot
 import dev.astatin3.ma.gallery.data.ItemCoverEntity
 import dev.astatin3.ma.gallery.data.RootsRepository
 import dev.astatin3.ma.gallery.data.SidecarStore
+import dev.astatin3.ma.gallery.data.SourceFolder
+import dev.astatin3.ma.gallery.data.SourceGrants
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Grouping
 import dev.astatin3.ma.gallery.domain.Kind
@@ -53,6 +57,34 @@ import java.time.ZoneId
 
 private val EMPTY_SNAPSHOT = GallerySnapshot(folders = emptyList(), items = emptyList())
 
+/**
+ * [ActivityResultContracts.OpenDocumentTree] with the persistable and prefix
+ * grant flags the stock contract omits, so the returned tree survives a restart
+ * and [SourceGrants.grant] can take the persisted permission.
+ */
+private class PersistableOpenDocumentTree : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(
+        context: Context,
+        input: Uri?,
+    ): Intent =
+        super.createIntent(context, input).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+            )
+        }
+}
+
+private fun toSourceFolders(
+    context: Context,
+    uris: Set<String>,
+): List<SourceFolder> =
+    uris.map { raw ->
+        SourceFolder(uri = raw, name = SourceGrants.displayName(context, Uri.parse(raw)))
+    }
+
 /** Everything the gallery entries need besides their own route arguments. */
 private class GalleryNav(
     val snapshot: GallerySnapshot,
@@ -60,6 +92,7 @@ private class GalleryNav(
     val todayMs: Long,
     val zoneOffsetSeconds: Int,
     val isRefreshing: Boolean,
+    val sourceFolders: List<SourceFolder>,
     val prefs: GalleryPrefs,
     val repository: GalleryRepository,
     val roots: RootsRepository,
@@ -78,6 +111,8 @@ fun Navigation() {
     val snapshot by roots.snapshots.collectAsState(initial = null)
     val grouping by prefs.grouping.collectAsState(initial = Grouping.ALL)
     val favorites by prefs.favorites.collectAsState(initial = emptySet())
+    val treeUris by prefs.treeUris.collectAsState(initial = emptySet<String>())
+    val sourceFolders = remember(treeUris) { toSourceFolders(context, treeUris) }
     val sidecar = remember { SidecarStore(context, prefs) }
     val messenger = rememberMessenger()
     val zone = remember { ZoneId.systemDefault() }
@@ -101,6 +136,7 @@ fun Navigation() {
                         .offset.totalSeconds
                 },
             isRefreshing = snapshot == null,
+            sourceFolders = sourceFolders,
             prefs = prefs,
             repository = repository,
             roots = roots,
@@ -126,6 +162,21 @@ fun Navigation() {
 
 private fun EntryProviderScope<Route>.shellEntry(nav: GalleryNav) {
     entry<Route.Gallery>(metadata = ListPage()) {
+        val context = LocalContext.current
+        val messenger = rememberMessenger()
+        val addSource =
+            rememberLauncherForActivityResult(PersistableOpenDocumentTree()) { uri ->
+                if (uri != null) {
+                    nav.scope.launch {
+                        val granted = SourceGrants.grant(context, uri)
+                        messenger.show(
+                            context.getString(
+                                if (granted) R.string.source_folder_added else R.string.source_folder_failed,
+                            ),
+                        )
+                    }
+                }
+            }
         GalleryTabsScreen(
             snapshot = nav.snapshot,
             grouping = nav.grouping,
@@ -138,6 +189,14 @@ private fun EntryProviderScope<Route>.shellEntry(nav: GalleryNav) {
             onCreateFolder = { nav.backStack.add(Route.CreateFolder) },
             onRenameUserFolder = { nav.backStack.add(Route.RenameFolder(it)) },
             onDeleteUserFolder = { nav.backStack.add(Route.DeleteFolder(it)) },
+            sourceFolders = nav.sourceFolders,
+            onAddSourceFolder = { addSource.launch(null) },
+            onRemoveSourceFolder = { uri ->
+                nav.scope.launch {
+                    SourceGrants.release(context, Uri.parse(uri))
+                    messenger.show(context.getString(R.string.source_folder_removed))
+                }
+            },
             isRefreshing = nav.isRefreshing,
         )
     }

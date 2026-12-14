@@ -17,6 +17,7 @@ import com.android.tools.screenshot.PreviewTest
 import com.vayunmathur.library.ui.DynamicTheme
 import dev.astatin3.ma.gallery.data.Folder
 import dev.astatin3.ma.gallery.data.GallerySnapshot
+import dev.astatin3.ma.gallery.data.SourceFolder
 import dev.astatin3.ma.gallery.data.UserFolder
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Grouping
@@ -121,6 +122,12 @@ private val fixtureSnapshot =
             ),
     )
 
+private val fixtureSourceFolders =
+    listOf(
+        SourceFolder(uri = "content://fixture/tree/sd-card-dcim", name = "SD card DCIM"),
+        SourceFolder(uri = "content://fixture/tree/pictures", name = "Pictures"),
+    )
+
 private val groupedPalette =
     listOf(
         Color(0xFF1F3A5F) to Color(0xFF5DADE2),
@@ -170,6 +177,9 @@ class GalleryMetadataPreviews {
                 onCreateFolder = {},
                 onRenameUserFolder = {},
                 onDeleteUserFolder = {},
+                sourceFolders = emptyList(),
+                onAddSourceFolder = {},
+                onRemoveSourceFolder = {},
                 thumbnail = { item, tile -> FixtureThumbnail(item, tile) },
             )
         }
@@ -279,6 +289,9 @@ class GalleryMetadataPreviews {
                 onCreateFolder = {},
                 onRenameUserFolder = {},
                 onDeleteUserFolder = {},
+                sourceFolders = fixtureSourceFolders,
+                onAddSourceFolder = {},
+                onRemoveSourceFolder = {},
                 initialTab = GalleryTab.FOLDERS,
                 thumbnail = { item, tile -> FixtureThumbnail(item, tile) },
             )
@@ -302,6 +315,9 @@ class GalleryMetadataPreviews {
                 onCreateFolder = {},
                 onRenameUserFolder = {},
                 onDeleteUserFolder = {},
+                sourceFolders = emptyList(),
+                onAddSourceFolder = {},
+                onRemoveSourceFolder = {},
                 initialTab = GalleryTab.SEARCH,
                 initialQuery = "2026-12-13",
                 thumbnail = { item, tile -> FixtureThumbnail(item, tile) },
