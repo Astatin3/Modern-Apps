@@ -103,7 +103,7 @@ Work in repo dir. Experiments/logs go in `analysis/` (gitignored).
 ./install voxels                      # shorthand → games:voxels; dooraccess → personal:dooraccess
 ./install dev games/voxels            # slash == colon
 ./install 9 contacts calendar         # multi-module, one gradlew invocation
-./install 9 maps                      # device required: 8 = Pixel 8, 9 = Pixel 9, --device=watch = Pixel Watch
+./install 9 maps                      # device required: 8 = Pixel 8, 9 = Pixel 9, --device=<serial> = any connected device (e.g. Pixel 8a), --device=watch = Pixel Watch
 ./install 9 all / ./install release 9 all # full repo (auto big-heap); release all caps R8 workers
 ./install --dry-run 9 contacts
 ```
