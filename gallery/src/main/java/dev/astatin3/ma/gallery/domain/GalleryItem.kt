@@ -9,7 +9,8 @@ enum class Kind { STILL, VIDEO, MOTION, BURST }
  * [id] is an opaque media/document id string (a MediaStore id or a SAF document
  * URI), never an `android.net.Uri` — this model stays platform-free. Burst
  * directories are represented by their directory id, with [frameCount] set and
- * [coverMs] carrying the chosen frame index (0 when nothing was chosen).
+ * [coverMs] carrying the chosen frame index; structured motion carries the
+ * chosen cover time in milliseconds. Both are null when no choice is known.
  */
 data class GalleryItem(
     val id: String,

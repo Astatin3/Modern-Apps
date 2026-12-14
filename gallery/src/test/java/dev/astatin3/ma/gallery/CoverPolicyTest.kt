@@ -3,8 +3,10 @@ package dev.astatin3.ma.gallery
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.domain.coverMs
+import dev.astatin3.ma.gallery.domain.coverSidecarName
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /** Pins the sidecar > database > item > zero cover priority and clamping. */
 class CoverPolicyTest {
@@ -51,7 +53,35 @@ class CoverPolicyTest {
     }
 
     @Test
-    fun `unknown duration clamps to zero`() {
-        assertEquals(0L, coverMs(item(null, 100L), sidecarCover = null, dbCover = null))
+    fun `unknown duration keeps the choice`() {
+        assertEquals(100L, coverMs(item(null, 100L), sidecarCover = null, dbCover = null))
+        assertEquals(1_240L, coverMs(item(null, null), sidecarCover = 1_240L, dbCover = 400L))
+        assertEquals(0L, coverMs(item(null, null), sidecarCover = -5L, dbCover = null))
+    }
+
+    @Test
+    fun `motion cover sidecar is the clip base name`() {
+        assertEquals("motion.json", coverSidecarName(item(3_000L, 100L)))
+    }
+
+    @Test
+    fun `burst cover sidecar is meta json for a folder burst`() {
+        val burst =
+            item(3_000L, null)
+                .copy(kind = Kind.BURST, frameCount = 4, id = "content://tree/burst")
+        assertEquals("meta.json", coverSidecarName(burst))
+    }
+
+    @Test
+    fun `media store burst keeps its cover in the app`() {
+        val burst =
+            item(3_000L, null)
+                .copy(kind = Kind.BURST, frameCount = 4, id = "burst:DCIM/Camera")
+        assertNull(coverSidecarName(burst))
+    }
+
+    @Test
+    fun `classic still keeps its cover in the app`() {
+        assertNull(coverSidecarName(item(3_000L, null).copy(kind = Kind.STILL)))
     }
 }

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
+import dev.astatin3.ma.gallery.domain.MEDIA_BURST_PREFIX
 
 /**
  * Turns a [GalleryItem.id] back into the content URI the platform reads.
@@ -19,7 +20,7 @@ object ItemUris {
     fun contentUri(item: GalleryItem): Uri? =
         when {
             item.id.startsWith("content://") -> Uri.parse(item.id)
-            item.id.startsWith(BurstFrames.MEDIA_BURST_PREFIX) -> null
+            item.id.startsWith(MEDIA_BURST_PREFIX) -> null
             else ->
                 item.id.toLongOrNull()?.let { id ->
                     ContentUris.withAppendedId(

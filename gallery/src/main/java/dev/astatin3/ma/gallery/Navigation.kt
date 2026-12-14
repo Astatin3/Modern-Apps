@@ -33,6 +33,7 @@ import dev.astatin3.ma.gallery.data.SidecarStore
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Grouping
 import dev.astatin3.ma.gallery.domain.Kind
+import dev.astatin3.ma.gallery.domain.coverSidecarName
 import dev.astatin3.ma.gallery.platform.ItemDeleter
 import dev.astatin3.ma.gallery.ui.FolderDetailScreen
 import dev.astatin3.ma.gallery.ui.GalleryTabsScreen
@@ -320,12 +321,15 @@ private class ViewerActions(
         value: Long,
     ) {
         nav.scope.launch {
-            val written = sidecar.writeCover(item.folderPath, item.name, value)
+            val sidecarName = coverSidecarName(item)
+            val written = sidecarName != null && sidecar.writeCover(item, value)
             if (written) {
                 nav.roots.refresh()
             } else {
-                // Without a writable SAF tree the choice only lives in the
-                // app's index; the messenger says exactly that.
+                // A classic XMP still is never rewritten, a MediaStore burst
+                // has no indexed sidecar, and without a writable SAF tree the
+                // choice only lives in the app's index; the messenger names the
+                // reason.
                 nav.repository.setCover(
                     if (item.kind == Kind.BURST) {
                         ItemCoverEntity(documentId = item.id, coverMs = null, coverIndex = value.toInt())
@@ -335,7 +339,14 @@ private class ViewerActions(
                 )
             }
             messenger.show(
-                context.getString(if (written) R.string.cover_updated else R.string.cover_local_only),
+                context.getString(
+                    when {
+                        written -> R.string.cover_updated
+                        item.kind == Kind.STILL -> R.string.cover_local_only_classic
+                        sidecarName == null -> R.string.cover_local_only_burst
+                        else -> R.string.cover_local_only
+                    },
+                ),
             )
         }
     }

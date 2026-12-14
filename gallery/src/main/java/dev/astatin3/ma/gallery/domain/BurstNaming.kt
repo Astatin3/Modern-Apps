@@ -1,5 +1,8 @@
 package dev.astatin3.ma.gallery.domain
 
+/** Prefix of the synthetic id a MediaStore-folded burst carries (`burst:<folder>`). */
+const val MEDIA_BURST_PREFIX = "burst:"
+
 /** A burst frame: exactly four digits plus a still-image extension. */
 val BURST_FRAME = Regex("""^\d{4}\.(png|jpe?g|webp|avif)$""")
 

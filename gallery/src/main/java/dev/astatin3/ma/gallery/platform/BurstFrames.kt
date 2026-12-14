@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
+import dev.astatin3.ma.gallery.domain.MEDIA_BURST_PREFIX
 import dev.astatin3.ma.gallery.domain.burstFrameIndex
 import dev.astatin3.ma.gallery.domain.clampCover
 import kotlinx.coroutines.Dispatchers
@@ -21,9 +22,6 @@ import kotlinx.coroutines.withContext
  * [GalleryItem.frameCount] and with `meta.json`'s `cover` index.
  */
 object BurstFrames {
-    /** Prefix MediaStore folders use to mark a burst item id. */
-    const val MEDIA_BURST_PREFIX = "burst:"
-
     /**
      * The burst's frame URIs, ordered by frame index.
      *

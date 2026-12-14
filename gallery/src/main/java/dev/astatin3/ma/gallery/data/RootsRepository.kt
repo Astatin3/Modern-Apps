@@ -146,7 +146,7 @@ class RootsRepository(
             Kind.BURST ->
                 item.copy(
                     coverMs =
-                        clampCover(db?.coverIndex ?: item.coverMs?.toInt(), item.frameCount ?: 0)
+                        clampCover(item.coverMs?.toInt() ?: db?.coverIndex, item.frameCount ?: 0)
                             .toLong(),
                 )
             Kind.MOTION -> item.copy(coverMs = coverMs(item, item.coverMs, db?.coverMs))
@@ -299,7 +299,7 @@ class RootsRepository(
                     sizeBytes = video.sizeBytes,
                     dateTakenMs = group.maxOf { it.lastModifiedMs },
                     durationMs = null,
-                    coverMs = sidecar?.coverMs ?: 0L,
+                    coverMs = sidecar?.coverMs,
                     frameCount = null,
                 )
             }
@@ -326,7 +326,7 @@ class RootsRepository(
             sizeBytes = frames.sumOf { it.sizeBytes },
             dateTakenMs = frames.maxOf { it.lastModifiedMs },
             durationMs = null,
-            coverMs = clampCover(sidecar?.cover, frames.size).toLong(),
+            coverMs = sidecar?.cover?.toLong(),
             frameCount = frames.size,
         )
     }

@@ -5,7 +5,11 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import dev.astatin3.ma.gallery.domain.BurstSidecar
+import dev.astatin3.ma.gallery.domain.GalleryItem
+import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.domain.MotionSidecar
+import dev.astatin3.ma.gallery.domain.clampCover
+import dev.astatin3.ma.gallery.domain.coverSidecarName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
@@ -14,10 +18,10 @@ import kotlinx.serialization.json.put
 /**
  * Reads and patches `mgal` sidecars through the persisted SAF trees.
  *
- * [dir] is the item's folder path: either the primary-storage path
- * (`DCIM/Camera`) or the `content://tree/relative/path` form used for granted
- * trees outside primary storage. Writes preserve every unknown JSON key by
- * patching the parsed sidecar rather than rebuilding it.
+ * An item's folder path is either the primary-storage path (`DCIM/Camera`) or
+ * the `content://tree/relative/path` form used for granted trees outside
+ * primary storage. Writes preserve every unknown JSON key by patching the
+ * parsed sidecar rather than rebuilding it.
  */
 class SidecarStore(
     context: Context,
@@ -37,31 +41,39 @@ class SidecarStore(
         }
 
     /**
-     * Writes [coverMs] into the sidecar in [dir], keeping unknown keys.
+     * Writes [cover] into [item]'s sidecar in its folder, keeping unknown keys.
+     *
+     * [cover] is a frame index for a burst and milliseconds for structured
+     * motion, clamped into the item's known range. Classic XMP motion photos
+     * are never rewritten, so they return false without touching the file
+     * system.
      *
      * Returns false when no writable tree contains the folder or an existing
      * sidecar cannot be parsed (so a corrupt file is never overwritten).
      */
     suspend fun writeCover(
-        dir: String,
-        name: String,
-        coverMs: Long,
+        item: GalleryItem,
+        cover: Long,
     ): Boolean =
         withContext(Dispatchers.IO) {
-            val folder = findFolder(dir, requireWrite = true) ?: return@withContext false
-            val existingId = findChild(folder.treeUri, folder.documentId, name)
+            val sidecarName = coverSidecarName(item) ?: return@withContext false
+            val value = if (item.kind == Kind.BURST) burstCover(item, cover).toLong() else motionCover(item, cover)
+            val folder = findFolder(item.folderPath, requireWrite = true) ?: return@withContext false
+            val existingId = findChild(folder.treeUri, folder.documentId, sidecarName)
             val payload =
                 if (existingId == null) {
-                    defaultSidecar(name, coverMs)
+                    defaultSidecar(item.kind, value)
                 } else {
                     val text = readDocument(folder.treeUri, existingId) ?: return@withContext false
                     val patched =
-                        MotionSidecar.parse(text)?.withCover(coverMs)
-                            ?: BurstSidecar.parse(text)?.withCover(burstCover(coverMs))
-                            ?: return@withContext false
-                    patched
+                        if (item.kind == Kind.BURST) {
+                            BurstSidecar.parse(text)?.withCover(burstCover(item, cover))
+                        } else {
+                            MotionSidecar.parse(text)?.withCover(value)
+                        }
+                    patched ?: return@withContext false
                 }
-            writeDocument(folder, name, existingId, payload)
+            writeDocument(folder, sidecarName, existingId, payload)
         }
 
     private suspend fun findFolder(
@@ -182,23 +194,31 @@ class SidecarStore(
             true
         }.getOrDefault(false)
 
-    private fun burstCover(coverMs: Long): Int = coverMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+    private fun burstCover(
+        item: GalleryItem,
+        cover: Long,
+    ): Int = clampCover(cover.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(), item.frameCount ?: 0)
+
+    private fun motionCover(
+        item: GalleryItem,
+        cover: Long,
+    ): Long = item.durationMs?.let { cover.coerceIn(0L, it) } ?: cover.coerceAtLeast(0L)
 
     private fun defaultSidecar(
-        name: String,
-        coverMs: Long,
+        kind: Kind,
+        cover: Long,
     ): String =
-        if (name == BURST_SIDECAR) {
+        if (kind == Kind.BURST) {
             buildJsonObject {
                 put("format", "mgal.burst")
                 put("version", 1)
-                put("cover", burstCover(coverMs))
+                put("cover", cover.toInt())
             }.toString()
         } else {
             buildJsonObject {
                 put("format", "mgal.motion")
                 put("version", 1)
-                put("coverMs", coverMs)
+                put("coverMs", cover)
             }.toString()
         }
 
@@ -206,8 +226,4 @@ class SidecarStore(
         val treeUri: Uri,
         val documentId: String,
     )
-
-    private companion object {
-        const val BURST_SIDECAR = "meta.json"
-    }
 }

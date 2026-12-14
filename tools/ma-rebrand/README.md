@@ -4,6 +4,10 @@ The `ma/main` branch is a fork of the music and camera apps, published under
 `dev.astatin3.ma`. It tracks upstream but renames both apps mechanically so the
 fork installs side by side with upstream.
 
+The fork also ships `gallery/` under `dev.astatin3.ma.gallery` with its own
+application id. It is not an upstream rename, but `gallery` is listed in
+`renormalize.py`'s `TEXT_SCOPES` so the rebrand invariant covers it too.
+
 ## What the fork changes
 
 | Upstream | Fork |

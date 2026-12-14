@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import dev.astatin3.ma.gallery.domain.BURST_FRAME
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
+import dev.astatin3.ma.gallery.domain.MEDIA_BURST_PREFIX
 import dev.astatin3.ma.gallery.domain.isBurst
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,14 +127,14 @@ object MediaStoreSource {
         val bursts =
             burstFrames.map { (folderPath, frames) ->
                 GalleryItem(
-                    id = "burst:$folderPath",
+                    id = "$MEDIA_BURST_PREFIX$folderPath",
                     folderPath = folderPath,
                     name = folderPath.substringAfterLast('/'),
                     kind = Kind.BURST,
                     sizeBytes = frames.sumOf { it.sizeBytes },
                     dateTakenMs = frames.maxOf { it.dateTakenMs },
                     durationMs = null,
-                    coverMs = 0L,
+                    coverMs = null,
                     frameCount = frames.size,
                 )
             }

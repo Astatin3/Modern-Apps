@@ -75,6 +75,8 @@
     <string name="scrubber_time_of">%1$s of %2$s</string>
     <string name="cover_updated">Cover updated</string>
     <string name="cover_local_only">Saved in this app only — folder access needed to write next to the file</string>
+    <string name="cover_local_only_classic">Saved in this app only — classic motion photos keep their cover in the app</string>
+    <string name="cover_local_only_burst">Saved in this app only — this burst keeps its cover in the app</string>
     <string name="frame_saved">Frame saved</string>
     <string name="frame_save_failed">Couldn\'t save frame</string>
     <string name="share_failed">Nothing to share</string>
