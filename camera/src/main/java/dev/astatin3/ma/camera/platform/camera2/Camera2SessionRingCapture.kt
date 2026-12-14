@@ -33,16 +33,27 @@ fun Camera2Session.captureFromRing(
             pendingStill != null ->
                 callback.onStillFailed("a still capture is already in flight")
             else -> {
-                val shutter = shutterTimestampNs
-                    ?: latestPreviewTimestampNs
-                    ?: ring.metas().maxOfOrNull { it.sensorTimestampNs }
-                val selection = shutter?.let { ring.select(it) }
-                if (selection !is RingSelection.Hit) {
+                // The ring is filled from the reader thread; hold its lock
+                // only for the selection itself, never across a capture.
+                val picked =
+                    synchronized(ringLock) {
+                        val shutter = shutterTimestampNs
+                            ?: latestPreviewTimestampNs
+                            ?: ring.metas().maxOfOrNull { it.sensorTimestampNs }
+                        val selection = shutter?.let { ring.select(it) }
+                        if (selection is RingSelection.Hit) {
+                            ring.remove(selection.meta.sensorTimestampNs)
+                                ?.let { held -> held to selection.meta }
+                        } else {
+                            null
+                        }
+                    }
+                if (picked == null) {
                     // No already-exposed frame: take a fresh still.
                     startStillCapture(callback, displayRotationDegrees, mirrored)
                     return@execute
                 }
-                val held = ring.remove(selection.meta.sensorTimestampNs)
+                val (held, meta) = picked
                 if (held == null) {
                     startStillCapture(callback, displayRotationDegrees, mirrored)
                     return@execute
@@ -81,9 +92,8 @@ fun Camera2Session.captureFromRing(
                 }
                 // Direct fallback: encode the already-exposed frame.
                 val jpeg = held.encodeJpeg()
-                // The ring's copy carries preview-result patches;
-                // the held frame's own meta may predate them.
-                val meta = selection.meta
+                // [meta] is the ring's copy: it carries the preview-result
+                // patches, which the held frame's own meta may predate.
                 held.close()
                 if (jpeg == null) {
                     startStillCapture(callback, displayRotationDegrees, mirrored)
@@ -131,20 +141,25 @@ fun Camera2Session.captureRawBurst(
             rawRingOutput == null ->
                 callback.onRawBurstFailed("no RAW ring output on this session")
             else -> {
-                val shutter = shutterTimestampNs
-                    ?: latestPreviewTimestampNs
-                    ?: rawRing.metas().maxOfOrNull { it.sensorTimestampNs }
-                val burst = shutter?.let { rawRing.latestCompleteBurst(count, it) }
-                    .orEmpty()
+                val burst =
+                    synchronized(ringLock) {
+                        val shutter = shutterTimestampNs
+                            ?: latestPreviewTimestampNs
+                            ?: rawRing.metas().maxOfOrNull { it.sensorTimestampNs }
+                        shutter?.let { rawRing.latestCompleteBurst(count, it) }.orEmpty()
+                    }
                 if (burst.size < 2) {
                     callback.onRawBurstFailed(
                         "RAW ring holds ${burst.size} complete frames, need 2+",
                     )
                     return@execute
                 }
-                val frames = burst.mapNotNull { (frame, meta) ->
-                    rawRing.remove(meta.sensorTimestampNs)?.let { frame }
-                }
+                val frames =
+                    synchronized(ringLock) {
+                        burst.mapNotNull { (frame, meta) ->
+                            rawRing.remove(meta.sensorTimestampNs)?.let { frame }
+                        }
+                    }
                 if (frames.size < 2) {
                     frames.forEach { runCatching { it.close() } }
                     callback.onRawBurstFailed("RAW ring frames vanished during burst selection")

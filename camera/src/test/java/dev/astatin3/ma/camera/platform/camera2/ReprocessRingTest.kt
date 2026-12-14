@@ -39,13 +39,15 @@ class ReprocessRingTest {
     }
 
     @Test fun readerPoolExceedsRingCapacitySoEvictionCanRun() {
+        // One spare buffer for the frame being offered on the reader thread,
+        // one for a frame a capture pulled out while the ring refills.
         assertTrue(
-            ringReaderMaxImages(ReprocessRingConfig.DEFAULT_CAPACITY) >
-                ReprocessRingConfig.DEFAULT_CAPACITY,
+            ringReaderMaxImages(ReprocessRingConfig.DEFAULT_CAPACITY) >=
+                ReprocessRingConfig.DEFAULT_CAPACITY + 2,
         )
         assertTrue(
-            ringReaderMaxImages(RawRingConfig.DEFAULT_CAPACITY) >
-                RawRingConfig.DEFAULT_CAPACITY,
+            ringReaderMaxImages(RawRingConfig.DEFAULT_CAPACITY) >=
+                RawRingConfig.DEFAULT_CAPACITY + 2,
         )
     }
 

@@ -32,11 +32,13 @@ enum class RingFormat {
 }
 
 /**
- * Spare `ImageReader` buffer beyond a ring's held frames. The reader needs
- * one free buffer to deliver the next frame; only then can the session
- * offer it to the ring and close the oldest held frame.
+ * Spare `ImageReader` buffers beyond a ring's held frames. One buffer lets
+ * the reader deliver the frame being offered (the reader thread offers it
+ * synchronously and closes the evicted oldest); the second covers a frame
+ * taken out of the ring by an in-flight capture (the ring refills to its
+ * full capacity while that frame is still owned by the capture).
  */
-const val RING_READER_HEADROOM: Int = 1
+const val RING_READER_HEADROOM: Int = 2
 
 /**
  * `ImageReader` pool size for a ring holding [ringCapacity] frames.
@@ -45,7 +47,7 @@ const val RING_READER_HEADROOM: Int = 1
  * every reader buffer is then acquired by a held ring frame, so
  * `acquireLatestImage()` throws `maxImages has already been acquired`
  * and no further frame reaches the ring's eviction path, stalling the
- * camera HAL and the preview. The spare buffer breaks that cycle.
+ * camera HAL and the preview. The spare buffers break that cycle.
  */
 fun ringReaderMaxImages(ringCapacity: Int): Int = ringCapacity + RING_READER_HEADROOM
 

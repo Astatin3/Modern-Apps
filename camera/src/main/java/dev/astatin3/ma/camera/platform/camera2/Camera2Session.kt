@@ -105,6 +105,14 @@ class Camera2Session(
     internal var rawRingSize: FrameSize? = null
     internal var rawRingFormat: RingFormat? = null
     internal val rawRing = ReprocessRing<RawHeldFrame>(rawRingConfig.capacity)
+
+    /**
+     * Guards both rings. Ring frames are offered from the reader's handler
+     * thread (see [onRingFrame]) so an acquired image is owned by the ring
+     * before the next delivery can be acquired; capture and teardown read the
+     * rings from the session executor, hence the shared lock.
+     */
+    internal val ringLock = Any()
     internal var latestPreviewTimestampNs: Long? = null
     private val previewMetas = LinkedHashMap<Long, RawStillMetadata>()
 
@@ -367,10 +375,10 @@ class Camera2Session(
     fun currentRingSize(): FrameSize? = ringSize
 
     /** Frames currently held in the ring. */
-    val ringFrameCount: Int get() = ring.size
+    val ringFrameCount: Int get() = synchronized(ringLock) { ring.size }
 
     /** Ring frames evicted (oldest dropped) since [open]. */
-    val ringEvictedFrames: Long get() = ring.evictedFrames
+    val ringEvictedFrames: Long get() = synchronized(ringLock) { ring.evictedFrames }
 
     /** Facade-reported YUV reprocess support for this lens. */
     val reprocessSupported: Boolean get() = snapshot.supportsYuvRingReprocess
@@ -385,7 +393,7 @@ class Camera2Session(
     fun currentRawRingFormat(): RingFormat? = rawRingFormat
 
     /** Frames currently held in the RAW ring. */
-    val rawRingFrameCount: Int get() = rawRing.size
+    val rawRingFrameCount: Int get() = synchronized(ringLock) { rawRing.size }
 
     /** Facade-reported RAW ring support for this lens. */
     val rawSupported: Boolean get() = snapshot.supportsRawRing
@@ -475,12 +483,19 @@ class Camera2Session(
 
     // Still byte/result pairing + delivery lives in Camera2SessionStillDelivery.kt.
 
+    /**
+     * Offers a freshly acquired YUV ring image to the ring on the reader's
+     * handler thread, never through the executor: the image must be owned by
+     * the ring (or closed) before the reader delivers the next frame, or the
+     * reader's pool stays exhausted and `acquireLatestImage()` throws
+     * `maxImages has already been acquired` until it wedges the preview.
+     */
     internal fun onRingFrame(frame: RingHeldFrame) {
-        try {
-            executor.execute {
-                val evicted = ring.offer(frame.meta, frame)
-                evicted?.close()
-                // The preview result may have arrived before this image.
+        val evicted = synchronized(ringLock) { ring.offer(frame.meta, frame) }
+        evicted?.close()
+        // The preview result may have arrived before this image.
+        executor.tryExecute {
+            synchronized(ringLock) {
                 previewMetas[frame.meta.sensorTimestampNs]?.let { raw ->
                     ring.attachMetadata(
                         frame.meta.sensorTimestampNs, raw.exposureTimeNs,
@@ -488,16 +503,15 @@ class Camera2Session(
                     )
                 }
             }
-        } catch (e: java.util.concurrent.RejectedExecutionException) {
-            frame.close()
         }
     }
 
+    /** RAW counterpart of [onRingFrame]: same ownership rule, same thread. */
     internal fun onRawRingFrame(frame: RawHeldFrame) {
-        try {
-            executor.execute {
-                val evicted = rawRing.offer(frame.meta, frame)
-                evicted?.close()
+        val evicted = synchronized(ringLock) { rawRing.offer(frame.meta, frame) }
+        evicted?.close()
+        executor.tryExecute {
+            synchronized(ringLock) {
                 previewMetas[frame.meta.sensorTimestampNs]?.let { raw ->
                     rawRing.attachMetadata(
                         frame.meta.sensorTimestampNs, raw.exposureTimeNs,
@@ -505,8 +519,6 @@ class Camera2Session(
                     )
                 }
             }
-        } catch (e: java.util.concurrent.RejectedExecutionException) {
-            frame.close()
         }
     }
 
@@ -518,8 +530,10 @@ class Camera2Session(
         while (previewMetas.size > PREVIEW_META_CAP) {
             previewMetas.remove(previewMetas.keys.first())
         }
-        ring.attachMetadata(timestamp, raw.exposureTimeNs, raw.frameNumber, raw.aeState, raw.iso)
-        rawRing.attachMetadata(timestamp, raw.exposureTimeNs, raw.frameNumber, raw.aeState, raw.iso)
+        synchronized(ringLock) {
+            ring.attachMetadata(timestamp, raw.exposureTimeNs, raw.frameNumber, raw.aeState, raw.iso)
+            rawRing.attachMetadata(timestamp, raw.exposureTimeNs, raw.frameNumber, raw.aeState, raw.iso)
+        }
     }
 
 
@@ -567,7 +581,7 @@ class Camera2Session(
         runCatching { ringOutput?.close() }
         ringOutput = null
         ringSize = null
-        ring.drainAll().forEach { runCatching { it.close() } }
+        synchronized(ringLock) { ring.drainAll() }.forEach { runCatching { it.close() } }
         runCatching { analysisOutput?.close() }
         analysisOutput = null
         analysisSize = null
@@ -575,7 +589,7 @@ class Camera2Session(
         rawRingOutput = null
         rawRingSize = null
         rawRingFormat = null
-        rawRing.drainAll().forEach { runCatching { it.close() } }
+        synchronized(ringLock) { rawRing.drainAll() }.forEach { runCatching { it.close() } }
         previewMetas.clear()
         // The session reports CLOSED below so its own bookkeeping can
         // proceed, but the HAL device is only closing: record which
