@@ -4,8 +4,8 @@
 
 _Install: ./install gallery (dev by default)._
 - Gradle: :gallery / dir: gallery/
-- Package roots present: ui, data, domain, platform
-- Entry files: MainActivity.kt, Route.kt, Navigation.kt
+- Package roots present: ui, data, domain, platform, intents
+- Entry files: MainActivity.kt, Route.kt, Navigation.kt, intents/ViewMediaIntent.kt
 - Deps: :library:room, :library:image, :library:log, media3 exoplayer + ui-compose-material3, exifinterface
 - Metadata: metadata_data/gallery.md (present)
 - Rust: no / screenshotTest: yes
@@ -18,13 +18,15 @@ _Install: ./install gallery (dev by default)._
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
 - Full-screen pager viewer with muted motion-photo autoplay, long-press replay with audio, zoom, and iOS-style chrome (info, share, favorite, delete)
 - Key-frame scrubber bottom sheet for motion clips and bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
+- Open-with handling for images and videos: `ACTION_VIEW` intents open the requested item in the viewer as the stack root, so Back returns to the calling app
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
 - No network permission at all
 **Architecture / data-flow:** `MainActivity` → `Navigation` (`Route.Gallery` plus detail/dialog leaves) → `ui/GalleryTabsScreen` (tab state + `AppScaffold`) → `ui/LibraryScreen` / `ui/FoldersScreen` / `ui/SearchScreen`. `Navigation` owns `RootsRepository.snapshots`, `GalleryPrefs.grouping`/`favorites`, the SAF grant set (`SourceGrants` plus the folder picker) and the user-folder repository calls; the tab screens are stateless and take snapshot data plus callbacks. `RootsRepository` combines MediaStore with a metadata-only SAF walk into one `GallerySnapshot` of folders, items and user folders, and applies the resolved cover to every item. Folder detail screens own their `AppScaffold`; dialogs are `DialogPage` routes with composables under `ui/dialogs/`. Item taps open `Route.Viewer(scope, startId)`, which resolves its item list from the snapshot (or `userFolderItems` for user-folder scopes) and runs the pager under `FullscreenPage()`. Viewer-local actions live in `ViewerActions`; the motion scrubber is page-local sub-state, not a route.
 **Routes:** `Gallery` (shell; tabs are internal state) and `FolderDetail(path)`, `UserFolderDetail(id)`, `PickItems(folderId)`, `CreateFolder`, `RenameFolder(id)`, `DeleteFolder(id)`, `RemoveItem(folderId, itemId)`, `Viewer(scope, startId)`, `ItemInfo(id)`, `DeleteItem(id)`. Viewer `scope` is `all`, `folder:<path>` or `user:<id>` and resolves the same list for the pager and for delete.
-**Entry points + reading order:** `Route` → `MainActivity.kt` → `Navigation.kt` → `ui/GalleryTabsScreen.kt` → `ui/LibraryScreen.kt`.
+**Entry points + reading order:** `Route` → `MainActivity.kt` → `Navigation.kt` → `ui/GalleryTabsScreen.kt` → `ui/LibraryScreen.kt`. `MainActivity` validates incoming `ACTION_VIEW` intents into a `ViewMediaRequest` (`intents/ViewMediaIntent.kt`), re-parses them in `onNewIntent`, and passes that state to `Navigation`.
 **Gotchas:**
 - Tabs are internal `GalleryTab` state, not nav routes; every `Route` leaf needs a matching `@Preview` capture (`RouteScreenshotCoverage`)
+- `ViewMediaIntent.from` accepts only `ACTION_VIEW` with a `content`/`file` URI that is an image or video (or has no type); `mediaId` comes from numeric segments on `content://media/...`, otherwise the decoded last path segment matches item names once the snapshot loads. A VIEW launch resets the stack to `Viewer("all", id)` as the root (no `Gallery` beneath), so an id absent from the loaded snapshot stays on Gallery and the `"all"` viewer waits for the first snapshot (`isReady = !nav.isRefreshing`) rather than flashing empty
 - Previews cannot decode MediaStore ids, so every screen takes a `thumbnail` slot, and `ViewerScreen`/`ViewerPage` take a preview-only `painterOverride: Painter?`; production passes null. The previews use deterministic painters instead of real media
 - The motion scrubber sheet is gated by viewer-local state, so `MotionScrubberSheet` carries the `// DIALOG LOCAL EXCEPTION` marker and `docs/structure/exceptions.tsv` stays in sync
 - Classic XMP motion probing reads `ExifInterface.TAG_XMP` and slices the trailer on `Dispatchers.IO`; any probe failure silently leaves the still. Classic motion is `Kind.STILL` until the probe succeeds, so a LIVE pill appears only after a successful probe, never from the file extension. Structured motion plays its existing `.mp4`
@@ -39,9 +41,11 @@ _Install: ./install gallery (dev by default)._
 
 ## Key files
 ### Root — entry + navigation
-- dev/astatin3/ma/gallery/MainActivity.kt — sole launcher, hosts `Navigation`
+- dev/astatin3/ma/gallery/MainActivity.kt — sole launcher, hosts `Navigation`, captures and re-parses incoming VIEW intents
 - dev/astatin3/ma/gallery/Route.kt — type-safe route keys for the shell, details, viewer and dialogs
-- dev/astatin3/ma/gallery/Navigation.kt — route registration, snapshot/prefs state, `ViewerActions` (cover writes and confirmed deletes)
+- dev/astatin3/ma/gallery/Navigation.kt — route registration, snapshot/prefs state, VIEW target resolution and root-stack opening, `ViewerActions` (cover writes and confirmed deletes)
+### intents/ — validated external contracts
+- dev/astatin3/ma/gallery/intents/ViewMediaIntent.kt — `ViewMediaIntent.from(intent)`: validates image/video `ACTION_VIEW` and extracts the optional MediaStore `mediaId` into `ViewMediaRequest`
 ### data/ — discovery, sidecars, Room index
 - dev/astatin3/ma/gallery/data/GalleryPrefs.kt — single preferences owner (SAF trees, grid density, grouping, favorites)
 - dev/astatin3/ma/gallery/data/SourceGrants.kt — SAF grant owner: persist/release a picked tree, decode its display name

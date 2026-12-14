@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -39,6 +40,7 @@ import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Grouping
 import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.domain.coverSidecarName
+import dev.astatin3.ma.gallery.intents.ViewMediaRequest
 import dev.astatin3.ma.gallery.platform.ItemDeleter
 import dev.astatin3.ma.gallery.ui.FolderDetailScreen
 import dev.astatin3.ma.gallery.ui.GalleryTabsScreen
@@ -87,12 +89,68 @@ private fun toSourceFolders(
         SourceFolder(uri = raw, name = SourceGrants.displayName(context, Uri.parse(raw)))
     }
 
+/**
+ * The library item id a validated VIEW request points at: MediaStore's `_id`
+ * when the URI carries one, otherwise the URI's decoded last path segment
+ * matched against the loaded snapshot's item names.
+ */
+private fun viewItemId(
+    request: ViewMediaRequest?,
+    snapshot: GallerySnapshot?,
+): String? {
+    if (request == null) return null
+    request.mediaId?.let { return it }
+    // Uri.getLastPathSegment() already percent-decodes the segment.
+    val name = request.uri.lastPathSegment ?: return null
+    return snapshot?.items?.firstOrNull { it.name == name }?.id
+}
+
+/**
+ * Resolves a VIEW request against the loaded snapshot and owns the root stack.
+ *
+ * A VIEW launch makes the viewer the only entry, so Back returns to the
+ * calling app. Name matches wait for the snapshot; an id that is absent from
+ * the loaded snapshot falls back to the gallery shell.
+ */
+@Composable
+private fun rememberViewBackStack(
+    viewRequest: ViewMediaRequest?,
+    snapshotState: State<GallerySnapshot?>,
+): Pair<String?, NavBackStack<Route>> {
+    val viewTargetId =
+        remember(viewRequest, snapshotState.value) {
+            viewItemId(viewRequest, snapshotState.value)
+        }
+    val startRoute =
+        remember(viewTargetId, snapshotState.value) {
+            val loaded = snapshotState.value
+            if (viewTargetId != null && (loaded == null || loaded.items.any { it.id == viewTargetId })) {
+                Route.Viewer("all", viewTargetId)
+            } else {
+                Route.Gallery
+            }
+        }
+    val backStack = rememberNavBackStack<Route>(startRoute)
+    LaunchedEffect(viewRequest, viewTargetId, snapshotState.value) {
+        if (viewRequest == null) return@LaunchedEffect
+        val loaded = snapshotState.value ?: return@LaunchedEffect
+        val target =
+            viewTargetId
+                ?.takeIf { id -> loaded.items.any { it.id == id } }
+                ?.let { id -> Route.Viewer("all", id) }
+                ?: Route.Gallery
+        if (backStack.backStack.singleOrNull() != target) backStack.reset(target)
+    }
+    return viewTargetId to backStack
+}
+
 /** Everything the gallery entries need besides their own route arguments. */
 private class GalleryNav(
     private val snapshotState: State<GallerySnapshot?>,
     private val groupingState: State<Grouping>,
     private val favoritesState: State<Set<String>>,
     private val treeUrisState: State<Set<String>>,
+    val viewTargetId: String?,
     val todayMs: Long,
     val zoneOffsetSeconds: Int,
     val prefs: GalleryPrefs,
@@ -118,7 +176,7 @@ private class GalleryNav(
 }
 
 @Composable
-fun Navigation() {
+fun Navigation(viewRequest: ViewMediaRequest? = null) {
     val context = LocalContext.current.applicationContext
     val prefs = remember { GalleryPrefs.get(context) }
     val repository = remember { GalleryRepository.get(context) }
@@ -129,6 +187,7 @@ fun Navigation() {
     val groupingState = prefs.grouping.collectAsState(initial = Grouping.ALL)
     val favoritesState = prefs.favorites.collectAsState(initial = emptySet())
     val treeUrisState = prefs.treeUris.collectAsState(initial = emptySet<String>())
+    val (viewTargetId, backStack) = rememberViewBackStack(viewRequest, snapshotState)
     val sidecar = remember { SidecarStore(context, prefs) }
     val messenger = rememberMessenger()
     val zone = remember { ZoneId.systemDefault() }
@@ -138,6 +197,7 @@ fun Navigation() {
             groupingState = groupingState,
             favoritesState = favoritesState,
             treeUrisState = treeUrisState,
+            viewTargetId = viewTargetId,
             todayMs =
                 remember {
                     LocalDate
@@ -157,7 +217,7 @@ fun Navigation() {
             repository = repository,
             roots = roots,
             scope = scope,
-            backStack = rememberNavBackStack<Route>(Route.Gallery),
+            backStack = backStack,
         )
     val deleteLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -293,18 +353,39 @@ private fun EntryProviderScope<Route>.viewerEntries(
                     }
                 else -> nav.snapshot.items
             }
+        val absentViewTarget =
+            route.scope == "all" &&
+                route.startId == nav.viewTargetId &&
+                !nav.isRefreshing &&
+                items.none { it.id == route.startId }
+        // Navigation is already resetting the root to the gallery; rendering
+        // the empty pager would pop it and leave NavDisplay an empty stack.
+        if (absentViewTarget) return@entry
+        val activity = LocalActivity.current
         ViewerScreen(
             items = items,
             startId = route.startId,
             favorites = nav.favorites,
-            onBack = { nav.backStack.pop() },
+            onBack = {
+                if (nav.backStack.backStack.size > 1) {
+                    nav.backStack.pop()
+                } else {
+                    // A VIEW launch makes the viewer the stack root, so leaving
+                    // it leaves the app for whoever fired the intent.
+                    activity?.finish()
+                }
+            },
             onToggleFavorite = { id, favorite ->
                 nav.scope.launch { nav.prefs.setFavorite(id, favorite) }
             },
             onInfo = { nav.backStack.add(Route.ItemInfo(it)) },
             onDelete = { nav.backStack.add(Route.DeleteItem(it)) },
             onSetCover = actions::setCover,
-            isReady = userFolderId == null || userItems != null,
+            isReady =
+                when {
+                    route.scope == "all" -> !nav.isRefreshing
+                    else -> userFolderId == null || userItems != null
+                },
         )
     }
 }
