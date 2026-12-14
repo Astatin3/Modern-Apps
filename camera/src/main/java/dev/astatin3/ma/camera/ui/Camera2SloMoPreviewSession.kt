@@ -74,44 +74,45 @@ internal class Camera2SloMoPreviewSession(
     @Volatile
     private var pendingInitError: String? = null
 
-    val bridge: PreviewSurfaceBridge = PreviewSurfaceBridge { event ->
-        val liveSession = session
-        val liveCameraId = resolvedCameraId
-        val liveCore = core
-        if (liveSession == null || liveCameraId == null || liveCore == null) {
-            return@PreviewSurfaceBridge
-        }
-        when (event) {
-            is PreviewSurfaceEvent.Available -> {
-                lastPreviewSurface = event.surface
-                // Constrained high-speed sessions reject outputs outside
-                // the HFR size list: pin the preview texture's buffers
-                // to the selection size before configuring.
-                selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
-                val encoderSurface = liveCore.prepareEncoderSurface()
-                if (encoderSurface == null) {
-                    errorGate.report("slo-mo encoder surface unavailable")
-                } else {
-                    // The codec must consume the HFR frames during preview;
-                    // otherwise its input queue fills and the HAL freezes.
-                    liveCore.startPreviewDrain()
-                    liveSession.open(liveCameraId, encoderSurface, event.surface)
-                }
+    val bridge: PreviewSurfaceBridge =
+        PreviewSurfaceBridge { event ->
+            val liveSession = session
+            val liveCameraId = resolvedCameraId
+            val liveCore = core
+            if (liveSession == null || liveCameraId == null || liveCore == null) {
+                return@PreviewSurfaceBridge
             }
-            is PreviewSurfaceEvent.SizeChanged -> {
-                liveSession.close()
-                selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
-                val encoderSurface = liveCore.prepareEncoderSurface()
-                if (encoderSurface == null) {
-                    errorGate.report("slo-mo encoder surface unavailable")
-                } else {
-                    liveCore.startPreviewDrain()
-                    liveSession.open(liveCameraId, encoderSurface, event.surface)
+            when (event) {
+                is PreviewSurfaceEvent.Available -> {
+                    lastPreviewSurface = event.surface
+                    // Constrained high-speed sessions reject outputs outside
+                    // the HFR size list: pin the preview texture's buffers
+                    // to the selection size before configuring.
+                    selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
+                    val encoderSurface = liveCore.prepareEncoderSurface()
+                    if (encoderSurface == null) {
+                        errorGate.report("slo-mo encoder surface unavailable")
+                    } else {
+                        // The codec must consume the HFR frames during preview;
+                        // otherwise its input queue fills and the HAL freezes.
+                        liveCore.startPreviewDrain()
+                        liveSession.open(liveCameraId, encoderSurface, event.surface)
+                    }
                 }
+                is PreviewSurfaceEvent.SizeChanged -> {
+                    liveSession.close()
+                    selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
+                    val encoderSurface = liveCore.prepareEncoderSurface()
+                    if (encoderSurface == null) {
+                        errorGate.report("slo-mo encoder surface unavailable")
+                    } else {
+                        liveCore.startPreviewDrain()
+                        liveSession.open(liveCameraId, encoderSurface, event.surface)
+                    }
+                }
+                is PreviewSurfaceEvent.Destroyed -> liveSession.close()
             }
-            is PreviewSurfaceEvent.Destroyed -> liveSession.close()
         }
-    }
 
     suspend fun build() {
         if (session != null || closed) return
@@ -119,22 +120,26 @@ internal class Camera2SloMoPreviewSession(
         var builtCore: Camera2RecordingCore? = null
         try {
             withContext(Dispatchers.Default) {
-                val manager = context.getSystemService(CameraManager::class.java)
-                    ?: throw IllegalStateException("no CameraManager")
+                val manager =
+                    context.getSystemService(CameraManager::class.java)
+                        ?: throw IllegalStateException("no CameraManager")
                 when (
-                    val resolution = Camera2IdResolver.resolve(
-                        lensFacing,
-                        CharacteristicsFacade.cameraIdFacings(manager),
-                    )
+                    val resolution =
+                        Camera2IdResolver.resolve(
+                            lensFacing,
+                            CharacteristicsFacade.cameraIdFacings(manager),
+                        )
                 ) {
                     is Camera2IdResolution.Unavailable -> pendingInitError = resolution.reason
                     is Camera2IdResolution.Resolved -> {
                         resolvedCameraId = resolution.cameraId
-                        val facade = CharacteristicsFacade.tryFromCameraManager(
-                            manager, resolution.cameraId,
-                        ) ?: throw IllegalArgumentException(
-                            "getCameraCharacteristics failed for Camera2 id ${resolution.cameraId}",
-                        )
+                        val facade =
+                            CharacteristicsFacade.tryFromCameraManager(
+                                manager,
+                                resolution.cameraId,
+                            ) ?: throw IllegalArgumentException(
+                                "getCameraCharacteristics failed for Camera2 id ${resolution.cameraId}",
+                            )
                         val selection = HighSpeedPlanner.select(facade.snapshot)
                         if (selection == null) {
                             pendingInitError = "no constrained high-speed slo-mo point " +
@@ -144,27 +149,33 @@ internal class Camera2SloMoPreviewSession(
                             return@withContext
                         }
                         this@Camera2SloMoPreviewSession.selection = selection
-                        val driver = AndroidCamera2Driver(
-                            manager,
-                            android.os.Handler(executor.looper),
-                        )
-                        builtCore = Camera2RecordingCore(
-                            config = selection.toCustomRecordingConfig()
-                                .copy(audioEnabled = false),
-                            initialBitrateBps = { SLOMO_PREVIEW_BITRATE_BPS },
-                            ownership = RecordingSessionOwnership.EXTERNALLY_OWNED,
-                        )
-                        built = Camera2HighSpeedSession(
-                            driver = driver,
-                            executor = executor,
-                            snapshot = facade.snapshot,
-                            listener = object : Camera2HighSpeedSession.Listener {
-                                override fun onError(message: String) {
-                                    Log.status("Camera2SloMoPreview", message)
-                                    errorGate.report(message)
-                                }
-                            },
-                        )
+                        val driver =
+                            AndroidCamera2Driver(
+                                manager,
+                                android.os.Handler(executor.looper),
+                            )
+                        builtCore =
+                            Camera2RecordingCore(
+                                config =
+                                    selection
+                                        .toCustomRecordingConfig()
+                                        .copy(audioEnabled = false),
+                                initialBitrateBps = { SLOMO_PREVIEW_BITRATE_BPS },
+                                ownership = RecordingSessionOwnership.EXTERNALLY_OWNED,
+                            )
+                        built =
+                            Camera2HighSpeedSession(
+                                driver = driver,
+                                executor = executor,
+                                snapshot = facade.snapshot,
+                                listener =
+                                    object : Camera2HighSpeedSession.Listener {
+                                        override fun onError(message: String) {
+                                            Log.status("Camera2SloMoPreview", message)
+                                            errorGate.report(message)
+                                        }
+                                    },
+                            )
                     }
                 }
             }
@@ -241,7 +252,8 @@ internal class Camera2SloMoPreviewSession(
                 liveCore.joinDrainAndAudio()
                 liveCore.finishMuxer()
                 val validation =
-                    dev.astatin3.ma.camera.platform.Camera2VideoRecordingEngine.validateOutput(file)
+                    dev.astatin3.ma.camera.platform.Camera2VideoRecordingEngine
+                        .validateOutput(file)
                 ok = validation.readable && sloMoOutputStretched(file, wallMs)
                 Log.debug(
                     "Camera2SloMoPreview",
@@ -261,15 +273,20 @@ internal class Camera2SloMoPreviewSession(
      * output is slow (playback-rate spacing over a stretched span),
      * not realtime — see [dev.astatin3.ma.camera.platform.camera2.SloMoStretchMath].
      */
-    private fun sloMoOutputStretched(file: java.io.File, wallMs: Long): Boolean {
+    private fun sloMoOutputStretched(
+        file: java.io.File,
+        wallMs: Long,
+    ): Boolean {
         val sel = selection ?: return false
         val extractor = android.media.MediaExtractor()
         return try {
             extractor.setDataSource(file.absolutePath)
             var videoTrack = -1
             for (i in 0 until extractor.trackCount) {
-                val mime = extractor.getTrackFormat(i)
-                    .getString(android.media.MediaFormat.KEY_MIME) ?: continue
+                val mime =
+                    extractor
+                        .getTrackFormat(i)
+                        .getString(android.media.MediaFormat.KEY_MIME) ?: continue
                 if (mime.startsWith("video/")) {
                     videoTrack = i
                     break
@@ -288,14 +305,14 @@ internal class Camera2SloMoPreviewSession(
                 frames++
                 if (!extractor.advance()) break
             }
-            val stretched = dev.astatin3.ma.camera.platform.camera2.SloMoStretchMath.isStretched(
-                frameCount = frames,
-                firstPtsUs = firstPtsUs,
-                lastPtsUs = lastPtsUs,
-                playbackFps = sel.playbackFps,
-                captureFps = sel.captureFps,
-                wallDurationMs = wallMs,
-            )
+            val stretched =
+                dev.astatin3.ma.camera.platform.camera2.SloMoStretchMath.isStretched(
+                    frameCount = frames,
+                    firstPtsUs = firstPtsUs,
+                    lastPtsUs = lastPtsUs,
+                    playbackFps = sel.playbackFps,
+                    wallDurationMs = wallMs,
+                )
             Log.debug(
                 "Camera2SloMoPreview",
                 "read-back frames=$frames firstPtsUs=$firstPtsUs lastPtsUs=$lastPtsUs " +
@@ -321,12 +338,16 @@ internal class Camera2SloMoPreviewSession(
      */
     private fun rebuildCoreForNextRecording() {
         val sel = selection ?: return
-        try { core?.release() } catch (_: Exception) {}
-        val fresh = Camera2RecordingCore(
-            config = sel.toCustomRecordingConfig().copy(audioEnabled = false),
-            initialBitrateBps = { SLOMO_PREVIEW_BITRATE_BPS },
-            ownership = RecordingSessionOwnership.EXTERNALLY_OWNED,
-        )
+        try {
+            core?.release()
+        } catch (_: Exception) {
+        }
+        val fresh =
+            Camera2RecordingCore(
+                config = sel.toCustomRecordingConfig().copy(audioEnabled = false),
+                initialBitrateBps = { SLOMO_PREVIEW_BITRATE_BPS },
+                ownership = RecordingSessionOwnership.EXTERNALLY_OWNED,
+            )
         core = fresh
         val liveSession = session
         val cameraId = resolvedCameraId

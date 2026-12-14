@@ -31,26 +31,34 @@ class EncoderSurfaceHandoff {
     var phase: EncoderSurfacePhase = EncoderSurfacePhase.IDLE
         private set
 
-    private fun advance(to: EncoderSurfacePhase, allowedFrom: Set<EncoderSurfacePhase>): Boolean {
+    private fun advance(
+        to: EncoderSurfacePhase,
+        allowedFrom: Set<EncoderSurfacePhase>,
+    ): Boolean {
         if (phase !in allowedFrom) return false
         phase = to
         return true
     }
 
-    fun markCodecConfigured(): Boolean =
-        advance(EncoderSurfacePhase.CODEC_CONFIGURED, setOf(EncoderSurfacePhase.IDLE))
+    fun markCodecConfigured(): Boolean = advance(EncoderSurfacePhase.CODEC_CONFIGURED, setOf(EncoderSurfacePhase.IDLE))
 
-    fun markSurfaceExposed(): Boolean = advance(
-        EncoderSurfacePhase.SURFACE_EXPOSED, setOf(EncoderSurfacePhase.CODEC_CONFIGURED),
-    )
+    fun markSurfaceExposed(): Boolean =
+        advance(
+            EncoderSurfacePhase.SURFACE_EXPOSED,
+            setOf(EncoderSurfacePhase.CODEC_CONFIGURED),
+        )
 
-    fun markSessionStreaming(): Boolean = advance(
-        EncoderSurfacePhase.SESSION_STREAMING, setOf(EncoderSurfacePhase.SURFACE_EXPOSED),
-    )
+    fun markSessionStreaming(): Boolean =
+        advance(
+            EncoderSurfacePhase.SESSION_STREAMING,
+            setOf(EncoderSurfacePhase.SURFACE_EXPOSED),
+        )
 
-    fun markEosSignalled(): Boolean = advance(
-        EncoderSurfacePhase.EOS_SIGNALLED, setOf(EncoderSurfacePhase.SESSION_STREAMING),
-    )
+    fun markEosSignalled(): Boolean =
+        advance(
+            EncoderSurfacePhase.EOS_SIGNALLED,
+            setOf(EncoderSurfacePhase.SESSION_STREAMING),
+        )
 
     fun markReleased(): Boolean {
         if (phase == EncoderSurfacePhase.RELEASED) return false
@@ -65,8 +73,11 @@ class EncoderSurfaceHandoff {
  * only once both tracks are known, exactly as the normal engine behaves.
  */
 object MuxerStartPolicy {
-    fun shouldStart(hasVideoTrack: Boolean, hasAudioTrack: Boolean, audioEnabled: Boolean): Boolean =
-        hasVideoTrack && (!audioEnabled || hasAudioTrack)
+    fun shouldStart(
+        hasVideoTrack: Boolean,
+        hasAudioTrack: Boolean,
+        audioEnabled: Boolean,
+    ): Boolean = hasVideoTrack && (!audioEnabled || hasAudioTrack)
 }
 
 /** Who owns the camera session a [SharedRecordingCorePhase] runs under. */
@@ -116,17 +127,23 @@ class SharedRecordingCoreLifecycle(
     fun markSurfacePrepared(): Boolean =
         advance(SharedRecordingCorePhase.SURFACE_PREPARED, setOf(SharedRecordingCorePhase.IDLE))
 
-    fun markDraining(): Boolean = advance(
-        SharedRecordingCorePhase.DRAINING, setOf(SharedRecordingCorePhase.SURFACE_PREPARED),
-    )
+    fun markDraining(): Boolean =
+        advance(
+            SharedRecordingCorePhase.DRAINING,
+            setOf(SharedRecordingCorePhase.SURFACE_PREPARED),
+        )
 
-    fun markEosSignalled(): Boolean = advance(
-        SharedRecordingCorePhase.EOS_SIGNALLED, setOf(SharedRecordingCorePhase.DRAINING),
-    )
+    fun markEosSignalled(): Boolean =
+        advance(
+            SharedRecordingCorePhase.EOS_SIGNALLED,
+            setOf(SharedRecordingCorePhase.DRAINING),
+        )
 
-    fun markFinalized(): Boolean = advance(
-        SharedRecordingCorePhase.FINALIZED, setOf(SharedRecordingCorePhase.EOS_SIGNALLED),
-    )
+    fun markFinalized(): Boolean =
+        advance(
+            SharedRecordingCorePhase.FINALIZED,
+            setOf(SharedRecordingCorePhase.EOS_SIGNALLED),
+        )
 
     fun markReleased(): Boolean {
         if (phase == SharedRecordingCorePhase.RELEASED) return false
@@ -157,53 +174,76 @@ object SloMoPreviewPolicy {
         fallbackLatched: Boolean,
         hasSelection: Boolean,
         recordingEngineReady: Boolean,
-    ): Boolean = recordingEngineReady && canSupplyPreviewSurface(
-        isSlowMoMode, fallbackLatched, hasSelection,
-    )
+    ): Boolean =
+        recordingEngineReady &&
+            canSupplyPreviewSurface(
+                isSlowMoMode,
+                fallbackLatched,
+                hasSelection,
+            )
 }
 
 /**
  * Piece-6 read-back math: is a finished slo-mo file actually slow?
- * The encoder is configured `KEY_FRAME_RATE = playbackFps`,
- * `KEY_CAPTURE_RATE = captureFps`; an encoder that honours the capture
- * rate emits frames spaced at the playback rate, so the file's PTS
- * span covers ~`wallDurationMs * captureFps / playbackFps` and its
- * effective frame rate (frames / PTS span) is ~[playbackFps]. An
- * encoder that ignores it emits realtime-spaced frames (effective
- * rate ~captureFps, span ~wall) — visibly fast, not slow.
+ *
+ * Slo-mo playback PTS are synthesized at `1 / playbackFps` per captured
+ * frame ([SloMoTimestampStretch]), so a working file's effective frame
+ * rate is ~`playbackFps` no matter how many frames the device actually
+ * captured. Read-back therefore only has to prove the capture was
+ * meaningfully faster than realtime: the PTS span must cover at least
+ * `MIN_SLOWDOWN_FACTOR` wall durations (2x, i.e. the file plays at least
+ * twice as slow as realtime). A realtime capture has a span of ~one wall
+ * duration and fails, as does anything shorter than the minimum
+ * slowdown.
+ *
+ * The nominal capture span (`wallDurationMs * captureFps / playbackFps`)
+ * is deliberately not the gate. High-speed capture drops frames at the
+ * operating point: on this phone (OnePlus 5T) a 120 fps request captured
+ * 296 frames in 3.08 s (~96 fps actual), so a legitimate 4x-nominal
+ * recording spans only ~80% of the nominal 12.3 s. The effective-rate
+ * check is what detects an encoder that ignored the capture rate.
  */
 object SloMoStretchMath {
-
     /** Effective playback frame rate from frame count and PTS span. */
-    fun effectiveFps(frameCount: Int, firstPtsUs: Long, lastPtsUs: Long): Double {
+    fun effectiveFps(
+        frameCount: Int,
+        firstPtsUs: Long,
+        lastPtsUs: Long,
+    ): Double {
         if (frameCount < 2 || lastPtsUs <= firstPtsUs) return 0.0
         return (frameCount - 1) * 1_000_000.0 / (lastPtsUs - firstPtsUs)
     }
 
     /**
      * True when the read-back proves slow playback: effective rate
-     * within tolerance of [playbackFps] AND PTS span at least ~80% of
-     * the expected stretched span (encoders drop edge frames, so the
-     * span is allowed some slack, never a realtime span).
+     * within tolerance of [playbackFps] AND a PTS span of at least
+     * [MIN_SLOWDOWN_FACTOR] times the wall duration.
      */
     fun isStretched(
         frameCount: Int,
         firstPtsUs: Long,
         lastPtsUs: Long,
         playbackFps: Int,
-        captureFps: Int,
         wallDurationMs: Long,
     ): Boolean {
         if (frameCount < 2 || wallDurationMs <= 0 || playbackFps <= 0) return false
         val fps = effectiveFps(frameCount, firstPtsUs, lastPtsUs)
         if (kotlin.math.abs(fps - playbackFps) > playbackFps * FPS_TOLERANCE) return false
-        val expectedSpanUs = wallDurationMs * 1000.0 * captureFps / playbackFps
         val spanUs = (lastPtsUs - firstPtsUs).toDouble()
-        return spanUs >= expectedSpanUs * SPAN_MIN_FRACTION
+        return spanUs >= wallDurationMs * MICROS_PER_MILLISECOND * MIN_SLOWDOWN_FACTOR
     }
 
     private const val FPS_TOLERANCE = 0.15
-    private const val SPAN_MIN_FRACTION = 0.8
+    private const val MICROS_PER_MILLISECOND = 1_000.0
+
+    /**
+     * Minimum PTS span / wall duration that proves real slo-mo. At
+     * playback-rate spacing a realtime capture spans ~one wall
+     * duration; high-speed frame drops only shrink a genuine capture
+     * toward (never below) the captured-duration ratio, which is far
+     * above 2x for the configured modes.
+     */
+    private const val MIN_SLOWDOWN_FACTOR = 2.0
 }
 
 /**
@@ -220,8 +260,10 @@ object SloMoStretchMath {
  */
 object SloMoTimestampStretch {
     /** Playback PTS of the [frameIndex]-th captured frame (0-based). */
-    fun playbackPtsUs(frameIndex: Long, playbackFps: Int): Long =
-        if (playbackFps <= 0) 0L else frameIndex * 1_000_000L / playbackFps
+    fun playbackPtsUs(
+        frameIndex: Long,
+        playbackFps: Int,
+    ): Long = if (playbackFps <= 0) 0L else frameIndex * 1_000_000L / playbackFps
 }
 
 /** What the save-path glue should do with one finished Camera2 slo-mo attempt (piece 7). */
@@ -241,11 +283,12 @@ object SloMoSavePathPolicy {
         outcomeError: Boolean,
         outputReadable: Boolean,
         fallbackAlreadyLatched: Boolean,
-    ): SloMoSaveAction = when {
-        !outcomeError && outputReadable -> SloMoSaveAction.SAVE_STAGED
-        fallbackAlreadyLatched -> SloMoSaveAction.DISCARD_LATCHED
-        else -> SloMoSaveAction.DISCARD_AND_ERROR
-    }
+    ): SloMoSaveAction =
+        when {
+            !outcomeError && outputReadable -> SloMoSaveAction.SAVE_STAGED
+            fallbackAlreadyLatched -> SloMoSaveAction.DISCARD_LATCHED
+            else -> SloMoSaveAction.DISCARD_AND_ERROR
+        }
 }
 
 /**
@@ -287,18 +330,24 @@ object SloMoRecordingReadiness {
 
     /** True only when every piece above is ready; feeds SloMoEngineInput.recordingEngineReady. */
     val recordingEngineReady: Boolean
-        get() = ENCODER_SURFACE_HANDOFF_READY && SHARED_CODEC_CORE_READY &&
-            SESSION_RECORDING_BOUNDARY_READY && SLO_MO_PREVIEW_READY &&
-            NO_AUDIO_MUXER_READY && TIMESTAMP_VERIFICATION_READY && SAVE_PATH_GLUE_READY
+        get() =
+            ENCODER_SURFACE_HANDOFF_READY &&
+                SHARED_CODEC_CORE_READY &&
+                SESSION_RECORDING_BOUNDARY_READY &&
+                SLO_MO_PREVIEW_READY &&
+                NO_AUDIO_MUXER_READY &&
+                TIMESTAMP_VERIFICATION_READY &&
+                SAVE_PATH_GLUE_READY
 
     /** Names of the pieces still open, in documented order; empty only when ready. */
-    fun remainingPieces(): List<String> = buildList {
-        if (!ENCODER_SURFACE_HANDOFF_READY) add("1. encoder-surface handoff")
-        if (!SHARED_CODEC_CORE_READY) add("2. shared codec/muxer/drain core")
-        if (!SESSION_RECORDING_BOUNDARY_READY) add("3. recording lifecycle boundary")
-        if (!SLO_MO_PREVIEW_READY) add("4. slo-mo preview bridge")
-        if (!NO_AUDIO_MUXER_READY) add("5. audio/muxer contract")
-        if (!TIMESTAMP_VERIFICATION_READY) add("6. timestamp verification (device)")
-        if (!SAVE_PATH_GLUE_READY) add("7. save-path glue + fallback")
-    }
+    fun remainingPieces(): List<String> =
+        buildList {
+            if (!ENCODER_SURFACE_HANDOFF_READY) add("1. encoder-surface handoff")
+            if (!SHARED_CODEC_CORE_READY) add("2. shared codec/muxer/drain core")
+            if (!SESSION_RECORDING_BOUNDARY_READY) add("3. recording lifecycle boundary")
+            if (!SLO_MO_PREVIEW_READY) add("4. slo-mo preview bridge")
+            if (!NO_AUDIO_MUXER_READY) add("5. audio/muxer contract")
+            if (!TIMESTAMP_VERIFICATION_READY) add("6. timestamp verification (device)")
+            if (!SAVE_PATH_GLUE_READY) add("7. save-path glue + fallback")
+        }
 }
