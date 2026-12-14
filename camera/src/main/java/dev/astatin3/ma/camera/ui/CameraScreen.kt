@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -18,6 +19,7 @@ import androidx.compose.ui.platform.LocalView
 import com.vayunmathur.library.ui.AppScaffold
 import com.vayunmathur.library.ui.Motion
 import com.vayunmathur.library.ui.animatedFloat
+import com.vayunmathur.library.ui.findActivity
 import com.vayunmathur.library.util.NavBackStack
 import dev.astatin3.ma.camera.Route
 import dev.astatin3.ma.camera.data.cycleAspectRatio
@@ -54,6 +56,17 @@ fun CameraScreen(
 ) {
     val view = LocalView.current
     val state = rememberCameraScreenState(viewModel)
+
+    // A take must outlive the screen timeout: without keep-screen-on the system
+    // disables the camera when the display sleeps (CAMERA_DISABLED), aborting the
+    // recording mid-flight. Held for every recording flag, released on stop/dispose.
+    val keepScreenOn = state.isRecording || state.camera2Recording
+    val window = LocalContext.current.findActivity()?.window
+    DisposableEffect(keepScreenOn, window) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (keepScreenOn) window?.addFlags(flag) else window?.clearFlags(flag)
+        onDispose { if (keepScreenOn) window?.clearFlags(flag) }
+    }
 
     // The shutter action, shared by the on-screen button and the volume-key (hardware) shutter.
     val performCapture: () -> Unit = {

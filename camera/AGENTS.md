@@ -80,7 +80,7 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/platform/WearCameraSync.kt — phone conduit client node; mirrored state/thumbnail publish, op handling, preview streaming; wire protocol `com.vayunmathur.library.wearlink.camera.WearCameraProtocol` (WCF1 frames) in `:library:wearlink`; this module's `WearCameraProtocolTest` pins the golden JSON/frame bytes
 - dev/astatin3/ma/camera/platform/LensSelector.kt
 ### ui/ — single screen + settings + panes
-- dev/astatin3/ma/camera/ui/CameraScreen.kt
+- dev/astatin3/ma/camera/ui/CameraScreen.kt — holds `FLAG_KEEP_SCREEN_ON` while any recording flag is set (a sleeping display makes the OS disable the camera mid-take)
 - dev/astatin3/ma/camera/ui/CameraScreenState.kt
 - dev/astatin3/ma/camera/ui/CameraScreenKit.kt
 - dev/astatin3/ma/camera/ui/CameraScreenEffects.kt
@@ -112,7 +112,7 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/platform/CameraSingleCapture.kt
 - dev/astatin3/ma/camera/platform/CameraPhotoCapture.kt
 - dev/astatin3/ma/camera/platform/CameraCaptureProcessing.kt
-- dev/astatin3/ma/camera/platform/CameraVideoRecording.kt
+- dev/astatin3/ma/camera/platform/CameraVideoRecording.kt — the record press tears the preview session down *before* arming the recording state (`teardownSession()` stops a live engine, so arming first cancels the new take), and a start whose recording preview publishes no surface within 3 s aborts back to the live preview instead of latching `recordingActive`
 - dev/astatin3/ma/camera/platform/Camera2VideoRecordingEngine.kt
 - dev/astatin3/ma/camera/platform/Camera2SloMoGlue.kt
 - dev/astatin3/ma/camera/platform/CameraManualControls.kt

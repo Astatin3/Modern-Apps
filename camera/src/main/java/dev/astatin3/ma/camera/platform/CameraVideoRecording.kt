@@ -215,6 +215,10 @@ internal fun CameraViewModel.startRecording() {
         onMotionSample = { sample -> onSceneMotionSample(sample) },
         onError = { e -> onVideoEngineError(e) },
     )
+    // Release the preview session BEFORE arming the recording: teardownSession()
+    // stops any live engine, and an armed-but-pending recording is stopped by it
+    // too (it clears startPending and deletes the output file).
+    teardownSession()
     camera2RecordingState.engine = engine
     camera2RecordingState.outputFile = cacheFile
     camera2RecordingState.displayName = displayName
@@ -238,8 +242,24 @@ internal fun CameraViewModel.startRecording() {
     camera2RecordingState.startPending = true
     camera2RecordingState.startLaunched = false
     camera2RecordingMutable.value = true
-    teardownSession()
+    // A pending start whose recording preview never publishes a surface would
+    // latch recordingActive forever, leaving the record button dead (presses only
+    // cancel the pending start). Abort it back to the live preview instead.
+    viewModelScope.launch {
+        delay(PENDING_START_TIMEOUT_MS)
+        val state = camera2RecordingState
+        if (state.startPending && !state.startLaunched) {
+            Log.error("Camera2Recorder", "Recording preview published no surface; aborting start")
+            stopCamera2Recording()
+            com.vayunmathur.library.util.AppMessages.show(
+                app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed),
+            )
+        }
+    }
 }
+
+/** How long an armed recording waits for its preview surface before aborting. */
+private const val PENDING_START_TIMEOUT_MS = 3_000L
 
 /** Recording preview buffer cap (the encoder, not the viewfinder, owns full tier resolution). */
 private const val RECORDING_PREVIEW_MAX_WIDTH = 1920
