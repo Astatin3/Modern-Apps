@@ -42,7 +42,15 @@ object VideoFrameDecoder {
         val ctx = context ?: request.context ?: return@withContext null
         val data = request.data ?: return@withContext null
 
-        runCatching {
+        // A stored poster is already rotated and scaled exactly as this request
+        // asks, so a hit skips MediaMetadataRetriever entirely. Transformations
+        // are applied by ImageLoader after this decoder returns, which is why
+        // the cached frame is the pre-transformation one.
+        val posterKey = videoPosterCacheKey(request)
+        val cached = VideoPosterCache.get(ctx, posterKey)
+        if (cached != null) return@withContext cached
+
+        val decoded = runCatching {
             val retriever = MediaMetadataRetriever()
             try {
                 bindDataSource(retriever, data, ctx) ?: return@runCatching null
@@ -50,7 +58,9 @@ object VideoFrameDecoder {
             } finally {
                 runCatching { retriever.release() }
             }
-        }.getOrNull()
+        }.getOrNull() ?: return@withContext null
+        VideoPosterCache.put(ctx, posterKey, decoded)
+        decoded
     }
 
     private fun bindDataSource(
