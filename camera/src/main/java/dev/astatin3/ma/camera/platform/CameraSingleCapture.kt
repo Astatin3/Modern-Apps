@@ -95,8 +95,11 @@ private fun CameraViewModel.runSingleCapture(session: Camera2Session, plan: Sing
     session.capture(
         mirrored = plan.mirror,
         callback = object : Camera2Session.StillCallback {
-            override fun onStillCaptured(still: CapturedStill) {
+            override fun onCaptureStarted() {
                 emitShutterFeedback()
+            }
+
+            override fun onStillCaptured(still: CapturedStill) {
                 if (plan.bokeh || plan.warmth != 0f || plan.shadows != 0f) {
                     // Processed still: the source JPEG is secured, so
                     // release the shutter now and decode/adjust/encode on

@@ -64,6 +64,9 @@ class Camera2Session(
 
     /** One-shot still outcome; fires on the executor thread. */
     interface StillCallback {
+        /** The sensor started exposing this still; fires before [onStillCaptured]. */
+        fun onCaptureStarted() {}
+
         fun onStillCaptured(still: CapturedStill)
         fun onStillFailed(message: String)
     }
@@ -455,6 +458,10 @@ class Camera2Session(
         pendingStill = pending
         runCatching {
             session.captureStill(params, output.surface, object : StillResultCallback {
+                override fun onCaptureStarted() {
+                    pending.callback.onCaptureStarted()
+                }
+
                 override fun onCompleted(metadata: RawStillMetadata) {
                     onStillResult(pending, metadata)
                 }

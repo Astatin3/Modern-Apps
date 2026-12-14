@@ -345,8 +345,11 @@ internal fun CameraViewModel.captureMotionPhoto() {
     session.capture(
         mirrored = mirrored,
         callback = object : dev.astatin3.ma.camera.platform.camera2.Camera2Session.StillCallback {
-            override fun onStillCaptured(still: dev.astatin3.ma.camera.platform.camera2.CapturedStill) {
+            override fun onCaptureStarted() {
                 emitShutterFeedback()
+            }
+
+            override fun onStillCaptured(still: dev.astatin3.ma.camera.platform.camera2.CapturedStill) {
                 onMotionStillCaptured(
                     MotionSaveRequest(
                         still.jpegBytes, drainMotionFrames(),
@@ -384,7 +387,7 @@ internal fun CameraViewModel.onMotionStillCaptured(request: MotionSaveRequest): 
     }
 }
 
-/** Signals the UI that the sensor started (or finished) exposing a still. */
+/** Signals the UI that the sensor started exposing a still. */
 internal fun CameraViewModel.emitShutterFeedback() {
     shutterFeedbackMutable.tryEmit(Unit)
 }
