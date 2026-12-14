@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -35,6 +36,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.compose.PlayerSurface
@@ -51,7 +53,12 @@ import kotlinx.coroutines.delay
  * The poster is painted by the caller underneath this overlay, so nothing here
  * is drawn until the user starts playback: the `TextureView` surface stays
  * transparent before its first frame. Once started it remains, so a paused
- * video keeps its frame instead of falling back to the poster.
+ * video keeps its frame instead of falling back to the poster. The surface
+ * attaches at page size and then shrinks to the decoded display aspect ratio
+ * as soon as the player reports it, so the picture is letterboxed instead of
+ * stretched. The page-sized attach matters: the decoder cannot produce a frame
+ * (or a size) until a surface exists, so gating the surface on a known size
+ * would deadlock both.
  *
  * Playback never starts on its own: a tap starts it, pauses it, or (after the
  * end) restarts it from the beginning. It pauses when the page is no longer
@@ -74,11 +81,19 @@ internal fun VideoClipPlayer(
     var isScrubbing by remember(uri) { mutableStateOf(false) }
     Box(modifier) {
         if (playback.hasStarted) {
-            PlayerSurface(
-                player = player,
-                modifier = Modifier.fillMaxSize(),
-                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-            )
+            val aspect = playback.displayAspectRatio
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                PlayerSurface(
+                    player = player,
+                    modifier =
+                        if (aspect > 0f) {
+                            Modifier.aspectRatio(aspect)
+                        } else {
+                            Modifier.fillMaxSize()
+                        },
+                    surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                )
+            }
         }
         // The tap layer sits above the surface but below the paused controls.
         Box(Modifier.fillMaxSize().togglePlayback(player))
@@ -121,6 +136,7 @@ private class VideoPlayback(
     var hasStarted by mutableStateOf(false)
     var durationMs by mutableLongStateOf(0L)
     var positionMs by mutableLongStateOf(0L)
+    var displayAspectRatio by mutableFloatStateOf(0f)
 }
 
 @OptIn(UnstableApi::class)
@@ -195,10 +211,17 @@ private fun ExoPlayer.playbackListener(
             onPlayingChange(playing)
         }
 
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            val aspect = videoSize.displayAspectRatio()
+            if (aspect > 0f) playback.displayAspectRatio = aspect
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_READY) {
                 playback.durationMs = this@playbackListener.duration.coerceAtLeast(0L)
                 playback.positionMs = this@playbackListener.currentPosition
+                val aspect = this@playbackListener.videoSize.displayAspectRatio()
+                if (aspect > 0f) playback.displayAspectRatio = aspect
             }
         }
     }
@@ -277,6 +300,18 @@ private fun formatPosition(positionMs: Long): String {
     val seconds = totalSeconds % 60
     val minutes = totalSeconds / 60
     return "$minutes:${seconds.toString().padStart(2, '0')}"
+}
+
+/**
+ * Display aspect ratio, corrected for anamorphic pixels. media3 already applies
+ * rotation and swaps the reported axes for 90/270, so no rotation math here.
+ * Returns 0 until the size is known.
+ */
+private fun VideoSize.displayAspectRatio(): Float {
+    val pixelRatio = if (pixelWidthHeightRatio > 0f) pixelWidthHeightRatio else 1f
+    val w = width * pixelRatio
+    val h = height.toFloat()
+    return if (w > 0f && h > 0f) w / h else 0f
 }
 
 /** How often the elapsed label catches up with the player while playing. */

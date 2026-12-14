@@ -11,6 +11,7 @@ import com.vayunmathur.library.image.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val MICROSECONDS_PER_MILLISECOND = 1000L
@@ -135,15 +136,18 @@ object VideoFrameDecoder {
             ) ?: retriever.getScaledFrameAtTime(
                 0, MediaMetadataRetriever.OPTION_CLOSEST, target.width, target.height,
             )
-            if (scaled != null) return scaled.withRotation(rotation)
+            if (scaled != null) {
+                return scaled.rotateUnlessDisplayOriented(storedWidth, storedHeight, rotation)
+            }
         }
         // No usable dimensions: the frame is the only thing left, so take it
         // whole rather than return nothing.
-        return (
+        val frame =
             retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
                 ?: retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST)
-            )?.withRotation(rotation)
+                ?: return null
+        return frame.rotateUnlessDisplayOriented(storedWidth, storedHeight, rotation)
     }
 
     private fun MediaMetadataRetriever.metadataInt(key: Int): Int =
@@ -153,12 +157,12 @@ object VideoFrameDecoder {
      * The size to decode at, in the video's **stored** orientation, or null when
      * the dimensions are unknown.
      *
-     * The retriever returns frames unrotated, so the display aspect ratio is
-     * [storedWidth]x[storedHeight] swapped for a 90/270 rotation: the scale that
-     * fits that oriented frame inside [box] is then applied to the stored
-     * dimensions and the caller rotates the bitmap afterwards. Without a [box]
-     * the longest oriented edge is capped at [maxDimension]; a frame already
-     * smaller is never upscaled.
+     * The retriever's frame may already be unrotated or display-oriented, so
+     * the target is expressed in stored pixels: the display aspect ratio is
+     * [storedWidth]x[storedHeight] swapped for a 90/270 rotation, and the scale
+     * that fits that oriented frame inside [box] is applied to the stored
+     * dimensions. Without a [box] the longest oriented edge is capped at
+     * [maxDimension]; a frame already smaller is never upscaled.
      */
     internal fun frameTargetSize(
         storedWidth: Int,
@@ -186,6 +190,18 @@ object VideoFrameDecoder {
         )
     }
 
+    /** Rotates [this] only when the retriever returned it in the stored orientation. */
+    private fun Bitmap.rotateUnlessDisplayOriented(
+        storedWidth: Int,
+        storedHeight: Int,
+        rotationDegrees: Int,
+    ): Bitmap =
+        if (frameNeedsRotation(width, height, storedWidth, storedHeight, rotationDegrees)) {
+            withRotation(rotationDegrees)
+        } else {
+            this
+        }
+
     /** Applies the container rotation the retriever leaves off the frame. */
     private fun Bitmap.withRotation(rotationDegrees: Int): Bitmap {
         val degrees = normalizeRotation(rotationDegrees)
@@ -204,6 +220,34 @@ object VideoFrameDecoder {
         if (rotated !== this) runCatching { recycle() }
         return rotated
     }
+}
+
+/**
+ * Whether a decoded frame still needs the container rotation applied.
+ *
+ * Retrievers differ: some return frames in the stored orientation, others
+ * already apply the container rotation. For quarter turns the bitmap's aspect
+ * tells them apart: compare it with the display aspect (the stored dimensions
+ * swapped) and the stored aspect. A frame closer to the display aspect was
+ * already rotated by the retriever. Zero-degree and half-turn rotations do not
+ * swap dimensions, so a 180° frame cannot be told apart by size; the platform
+ * retrievers this decoder supports already apply that rotation, so it is not
+ * applied again. Unknown dimensions fall back to applying the rotation.
+ */
+internal fun frameNeedsRotation(
+    frameWidth: Int,
+    frameHeight: Int,
+    storedWidth: Int,
+    storedHeight: Int,
+    rotationDegrees: Int,
+): Boolean {
+    if (normalizeRotation(rotationDegrees) == NO_ROTATION_DEGREES) return false
+    if (frameWidth <= 0 || frameHeight <= 0 || storedWidth <= 0 || storedHeight <= 0) return true
+    if (!swapsDimensions(rotationDegrees)) return false
+    val frameAspect = frameWidth.toFloat() / frameHeight
+    val storedAspect = storedWidth.toFloat() / storedHeight
+    val displayAspect = storedHeight.toFloat() / storedWidth
+    return abs(frameAspect - displayAspect) > abs(frameAspect - storedAspect)
 }
 
 /** Clockwise rotation for a container rotation value, normalised to 0..359. */
