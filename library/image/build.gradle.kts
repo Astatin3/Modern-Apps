@@ -3,11 +3,15 @@ plugins {
 }
 
 dependencies {
-    // Permission-free by design: no project deps. HTTP(S) image fetching is
-    // opted into per call site via ImageLoader.Builder.remote(), with the fetch
-    // function built from NetworkClient in the consuming app — so this module
-    // declares no INTERNET and offline consumers gain no network permission
-    // from it (#884).
+    // Permission-free by design: the only project dependency is the pure-JVM
+    // media container helpers (:library:media), which declare no permissions.
+    // HTTP(S) image fetching is opted into per call site via
+    // ImageLoader.Builder.remote(), with the fetch function built from
+    // NetworkClient in the consuming app — so this module declares no INTERNET
+    // and offline consumers gain no network permission from it (#884).
+
+    // Trailing video-poster box codec (shared with camera).
+    implementation(project(":library:media"))
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)

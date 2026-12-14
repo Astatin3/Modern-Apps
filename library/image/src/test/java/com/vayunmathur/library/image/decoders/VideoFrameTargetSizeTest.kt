@@ -1,6 +1,7 @@
 package com.vayunmathur.library.image.decoders
 
 import com.vayunmathur.library.image.Size
+import com.vayunmathur.library.media.VideoPosterTag
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -65,12 +66,12 @@ class VideoFrameTargetSizeTest {
 
     @Test
     fun `rotation values normalise before swapping dimensions`() {
-        assertEquals(270, normalizeRotation(-90))
-        assertEquals(90, normalizeRotation(450))
-        assertEquals(0, normalizeRotation(720))
-        assertTrue(swapsDimensions(90))
-        assertTrue(swapsDimensions(-90))
-        assertFalse(swapsDimensions(180))
-        assertFalse(swapsDimensions(0))
+        assertEquals(270, VideoPosterTag.normalizeRotation(-90))
+        assertEquals(90, VideoPosterTag.normalizeRotation(450))
+        assertEquals(0, VideoPosterTag.normalizeRotation(720))
+        assertTrue(VideoPosterTag.swapsDimensions(90))
+        assertTrue(VideoPosterTag.swapsDimensions(-90))
+        assertFalse(VideoPosterTag.swapsDimensions(180))
+        assertFalse(VideoPosterTag.swapsDimensions(0))
     }
 }

@@ -3,17 +3,17 @@
 > Scoped supplement. Global rules in root `AGENTS.md` apply. Stay inside `library/media/` + allowed shared modules. Do not root-scan.
 
 - Gradle: :library:media / dir: library/media/
-- Package roots present: (audio codecs — one package, pure Kotlin/Java)
+- Package roots present: (audio codecs + MP4 poster tag — one package, pure Kotlin/Java)
 - Entry files: OpusTranscoder.kt (no MainActivity/Route — library)
 - Deps: (none)
 - Metadata: metadata_data/library-media.md (absent — libraries have none by design)
 - Rust: no / screenshotTest: no
 
 ## Overview
-**Purpose:** Pure-JVM audio plumbing — Opus encode/remux/tag (Ogg), PCM buffers, polyphase resampling, Vorbis comments. Used by music/cast/communicate recording and playback paths.
-**How to use:** Transcode via `OpusTranscoder`, remux via `OpusRemuxer`, tag via `OggOpusTagger` + `VorbisComments`; resample with `PolyphaseResampler`.
-**Entry points:** `OpusTranscoder.kt` → `OpusRemuxer.kt` → `OggOpusTagger.kt`.
-**Gotchas:** Keep it dependency-free (no Android media APIs) so it stays unit-testable on JVM.
+**Purpose:** Pure-JVM media plumbing — Opus encode/remux/tag (Ogg), PCM buffers, polyphase resampling, Vorbis comments, and the trailing MP4 poster box (`VideoPosterTag`). Used by music/cast/communicate recording and playback paths, and by camera/gallery for video thumbnails.
+**How to use:** Transcode via `OpusTranscoder`, remux via `OpusRemuxer`, tag via `OggOpusTagger` + `VorbisComments`; resample with `PolyphaseResampler`; read/append a video's embedded JPEG poster with `VideoPosterTag.read`/`append`.
+**Entry points:** `OpusTranscoder.kt` → `OpusRemuxer.kt` → `OggOpusTagger.kt`; `VideoPosterTag.kt` for poster boxes.
+**Gotchas:** Container/poster helpers stay pure Java/Kotlin (`java.io`/`java.nio`, no Android media APIs) so they run in JVM unit tests; only the Opus remux/tag path touches `android.media`.
 
 ## Key files
 - com/vayunmathur/library/media/OpusTranscoder.kt
@@ -25,9 +25,11 @@
 - com/vayunmathur/library/media/PolyphaseResampler.kt
 - com/vayunmathur/library/media/VorbisComments.kt
 - com/vayunmathur/library/media/ByteArrayMediaDataSource.kt
+- com/vayunmathur/library/media/VideoPosterTag.kt — trailing ISO-BMFF `uuid` box: version/flags/JPEG payload, EOF-only tolerant reader, append with truncate-on-failure; also the shared retriever-rotation decision
 
 ## Verify (this module only)
 ```
 ./gradlew :library:media:compileDevKotlin
+./gradlew :library:media:testDebugUnitTest
 ./gradlew :library:media:lint
 ```

@@ -2,16 +2,19 @@ package com.vayunmathur.library.image.decoders
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.net.toUri
 import com.vayunmathur.library.image.ImageRequest
 import com.vayunmathur.library.image.Size
+import com.vayunmathur.library.media.VideoPosterTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val MICROSECONDS_PER_MILLISECOND = 1000L
@@ -27,9 +30,13 @@ internal const val MAX_FRAME_DIMENSION = 2048
 private const val NO_UPSCALE_SCALE = 1f
 private const val MIN_FRAME_DIMENSION = 1
 private const val NO_ROTATION_DEGREES = 0
-private const val QUARTER_TURN_DEGREES = 90
-private const val THREE_QUARTER_TURN_DEGREES = 270
-private const val FULL_TURN_DEGREES = 360
+
+private const val FIRST_FRAME_MILLIS = 0L
+private const val POSTER_JPEG_QUALITY = 85
+private const val POSTER_MAX_ENCODE_ATTEMPTS = 4
+private const val POSTER_MIN_DIMENSION = 64
+private const val POSTER_DOWNSCALE = 0.75f
+private const val BACKFILL_FAILURE_MEMORY = 512
 
 /** Extracts video frames as bitmaps for thumbnail requests. */
 object VideoFrameDecoder {
@@ -41,6 +48,15 @@ object VideoFrameDecoder {
         val millis = request.videoFrameMillis ?: return@withContext null
         val ctx = context ?: request.context ?: return@withContext null
         val data = request.data ?: return@withContext null
+
+        // The embedded poster is the item's own first frame: already rotated,
+        // already scaled down to a thumbnail, and readable without a retriever
+        // pass or a cache entry. Only the first frame is stored, so a request
+        // for another cover time goes straight to the retriever.
+        val embedded = if (millis == FIRST_FRAME_MILLIS) readEmbeddedPoster(ctx, data) else null
+        if (embedded != null) {
+            decodeEmbeddedPoster(embedded, request.size)?.let { return@withContext it }
+        }
 
         // A stored poster is already rotated and scaled exactly as this request
         // asks, so a hit skips MediaMetadataRetriever entirely. Transformations
@@ -60,6 +76,13 @@ object VideoFrameDecoder {
             }
         }.getOrNull() ?: return@withContext null
         VideoPosterCache.put(ctx, posterKey, decoded)
+        // A file that carried no poster gets one now, so the next read (and any
+        // reader that knows the box) skips the retriever. Only the decoded
+        // first frame is a valid default poster; a picked cover stays out of
+        // the file.
+        if (embedded == null && millis == FIRST_FRAME_MILLIS) {
+            backfillEmbeddedPoster(ctx, data, decoded)
+        }
         decoded
     }
 
@@ -182,8 +205,8 @@ object VideoFrameDecoder {
         maxDimension: Int,
     ): Size? {
         if (storedWidth <= 0 || storedHeight <= 0) return null
-        val orientedWidth = if (swapsDimensions(rotationDegrees)) storedHeight else storedWidth
-        val orientedHeight = if (swapsDimensions(rotationDegrees)) storedWidth else storedHeight
+        val orientedWidth = if (VideoPosterTag.swapsDimensions(rotationDegrees)) storedHeight else storedWidth
+        val orientedHeight = if (VideoPosterTag.swapsDimensions(rotationDegrees)) storedWidth else storedHeight
         val boxWidth = box?.width?.takeIf { it > 0 }
         val boxHeight = box?.height?.takeIf { it > 0 }
         val scale = when {
@@ -206,7 +229,7 @@ object VideoFrameDecoder {
         storedHeight: Int,
         rotationDegrees: Int,
     ): Bitmap =
-        if (frameNeedsRotation(width, height, storedWidth, storedHeight, rotationDegrees)) {
+        if (VideoPosterTag.needsDisplayRotation(width, height, storedWidth, storedHeight, rotationDegrees)) {
             withRotation(rotationDegrees)
         } else {
             this
@@ -214,7 +237,7 @@ object VideoFrameDecoder {
 
     /** Applies the container rotation the retriever leaves off the frame. */
     private fun Bitmap.withRotation(rotationDegrees: Int): Bitmap {
-        val degrees = normalizeRotation(rotationDegrees)
+        val degrees = VideoPosterTag.normalizeRotation(rotationDegrees)
         if (degrees == NO_ROTATION_DEGREES) return this
         val rotated = runCatching {
             Bitmap.createBitmap(
@@ -230,47 +253,180 @@ object VideoFrameDecoder {
         if (rotated !== this) runCatching { recycle() }
         return rotated
     }
+
+    /** The poster embedded in [data]'s file, or null when it has none. */
+    private fun readEmbeddedPoster(ctx: Context, data: Any): VideoPosterTag.Poster? =
+        when (data) {
+            is File -> VideoPosterTag.read(data)
+            is Uri -> readEmbeddedPoster(ctx, data)
+            is String -> when {
+                data.startsWith(CONTENT_PREFIX) -> readEmbeddedPoster(ctx, data.toUri())
+                data.startsWith(FILE_URI_PREFIX) ->
+                    VideoPosterTag.read(File(data.removePrefix(FILE_URI_PREFIX)))
+                data.startsWith(ABSOLUTE_PATH_PREFIX) -> VideoPosterTag.read(File(data))
+                else -> null
+            }
+            else -> null
+        }
+
+    private fun readEmbeddedPoster(ctx: Context, uri: Uri): VideoPosterTag.Poster? =
+        when (uri.scheme) {
+            CONTENT_SCHEME -> {
+                val descriptor = runCatching {
+                    ctx.contentResolver.openFileDescriptor(uri, "r")
+                }.getOrNull() ?: return null
+                ParcelFileDescriptor.AutoCloseInputStream(descriptor).use {
+                    VideoPosterTag.read(it.channel)
+                }
+            }
+            FILE_SCHEME -> uri.path?.let { VideoPosterTag.read(File(it)) }
+            else -> null
+        }
+
+    /**
+     * Decodes an embedded poster and fits it to the request box.
+     *
+     * The JPEG is already display-oriented, so no container rotation is applied
+     * here; it is scaled like a retriever frame (fit inside the box, never
+     * upscaled) so a tagged file and a freshly decoded one come back the same
+     * size.
+     */
+    private fun decodeEmbeddedPoster(poster: VideoPosterTag.Poster, size: Size?): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(poster.jpeg, 0, poster.jpeg.size, bounds)
+        val target = frameTargetSize(
+            bounds.outWidth,
+            bounds.outHeight,
+            NO_ROTATION_DEGREES,
+            size,
+            MAX_FRAME_DIMENSION,
+        ) ?: return null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = posterSampleSize(bounds.outWidth, bounds.outHeight, target)
+        }
+        val decoded = BitmapFactory.decodeByteArray(poster.jpeg, 0, poster.jpeg.size, options)
+            ?: return null
+        if (decoded.width == target.width && decoded.height == target.height) return decoded
+        return runCatching {
+            Bitmap.createScaledBitmap(decoded, target.width, target.height, true).also { scaled ->
+                if (scaled !== decoded) decoded.recycle()
+            }
+        }.getOrElse { decoded }
+    }
+
+    /** Power-of-two sample that still leaves at least [target]'s pixels to scale. */
+    private fun posterSampleSize(width: Int, height: Int, target: Size): Int {
+        var sample = 1
+        while (width / (sample * 2) >= target.width && height / (sample * 2) >= target.height) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    /** Appends [bitmap] to the source file when it is writable; failures are remembered. */
+    private fun backfillEmbeddedPoster(ctx: Context, data: Any, bitmap: Bitmap) {
+        val key = data.toString()
+        if (key in backfillFailures) return
+        val jpeg = encodePosterJpeg(bitmap) ?: return
+        val appended = when (data) {
+            is File -> VideoPosterTag.append(data, jpeg, rotationBaked = true)
+            is Uri -> appendEmbeddedPoster(ctx, data, jpeg)
+            is String -> when {
+                data.startsWith(CONTENT_PREFIX) ->
+                    appendEmbeddedPoster(ctx, data.toUri(), jpeg)
+                data.startsWith(FILE_URI_PREFIX) ->
+                    VideoPosterTag.append(
+                        File(data.removePrefix(FILE_URI_PREFIX)),
+                        jpeg,
+                        rotationBaked = true,
+                    )
+                data.startsWith(ABSOLUTE_PATH_PREFIX) ->
+                    VideoPosterTag.append(File(data), jpeg, rotationBaked = true)
+                else -> false
+            }
+            else -> false
+        }
+        if (!appended) rememberBackfillFailure(key)
+    }
+
+    private fun appendEmbeddedPoster(ctx: Context, uri: Uri, jpeg: ByteArray): Boolean =
+        when (uri.scheme) {
+            CONTENT_SCHEME -> {
+                val descriptor = runCatching {
+                    ctx.contentResolver.openFileDescriptor(uri, "rw")
+                }.getOrNull() ?: return false
+                ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use {
+                    VideoPosterTag.append(it.channel, jpeg, rotationBaked = true)
+                }
+            }
+            FILE_SCHEME -> uri.path?.let { VideoPosterTag.append(File(it), jpeg, true) } ?: false
+            else -> false
+        }
+
+    /** JPEG bytes for [bitmap], downscaled until the poster fits the box cap. */
+    private fun encodePosterJpeg(bitmap: Bitmap): ByteArray? {
+        var candidate = bitmap
+        var owned = false
+        try {
+            repeat(POSTER_MAX_ENCODE_ATTEMPTS) {
+                val bytes = compressPosterJpeg(candidate) ?: return null
+                if (bytes.size <= VideoPosterTag.MAX_POSTER_BYTES) return bytes
+                if (candidate.width <= POSTER_MIN_DIMENSION ||
+                    candidate.height <= POSTER_MIN_DIMENSION
+                ) {
+                    return null
+                }
+                val scaled = Bitmap.createScaledBitmap(
+                    candidate,
+                    (candidate.width * POSTER_DOWNSCALE).roundToInt().coerceAtLeast(1),
+                    (candidate.height * POSTER_DOWNSCALE).roundToInt().coerceAtLeast(1),
+                    true,
+                )
+                if (owned) candidate.recycle()
+                candidate = scaled
+                owned = scaled !== bitmap
+            }
+            return null
+        } finally {
+            if (owned) candidate.recycle()
+        }
+    }
+
+    private fun compressPosterJpeg(bitmap: Bitmap): ByteArray? {
+        val out = ByteArrayOutputStream()
+        return if (bitmap.compress(Bitmap.CompressFormat.JPEG, POSTER_JPEG_QUALITY, out)) {
+            out.toByteArray()
+        } else {
+            null
+        }
+    }
 }
 
 /**
- * Whether a decoded frame still needs the container rotation applied.
+ * Sources whose poster append failed (read-only media, a closed provider).
  *
- * Retrievers differ: some return frames in the stored orientation, others
- * already apply the container rotation. For quarter turns the bitmap's aspect
- * tells them apart: compare it with the display aspect (the stored dimensions
- * swapped) and the stored aspect. A frame closer to the display aspect was
- * already rotated by the retriever. Zero-degree and half-turn rotations do not
- * swap dimensions, so a 180° frame cannot be told apart by size; the platform
- * retrievers this decoder supports already apply that rotation, so it is not
- * applied again. Unknown dimensions fall back to applying the rotation.
+ * Kept in memory so a read-only tile does not try (and fail) a write on every
+ * scroll; bounded so a large library cannot grow it without limit.
  */
-internal fun frameNeedsRotation(
-    frameWidth: Int,
-    frameHeight: Int,
-    storedWidth: Int,
-    storedHeight: Int,
-    rotationDegrees: Int,
-): Boolean {
-    if (normalizeRotation(rotationDegrees) == NO_ROTATION_DEGREES) return false
-    if (frameWidth <= 0 || frameHeight <= 0 || storedWidth <= 0 || storedHeight <= 0) return true
-    if (!swapsDimensions(rotationDegrees)) return false
-    val frameAspect = frameWidth.toFloat() / frameHeight
-    val storedAspect = storedWidth.toFloat() / storedHeight
-    val displayAspect = storedHeight.toFloat() / storedWidth
-    return abs(frameAspect - displayAspect) > abs(frameAspect - storedAspect)
-}
+private val backfillFailures: MutableSet<String> =
+    java.util.Collections.synchronizedSet(LinkedHashSet<String>())
 
-/** Clockwise rotation for a container rotation value, normalised to 0..359. */
-internal fun normalizeRotation(degrees: Int): Int =
-    ((degrees % FULL_TURN_DEGREES) + FULL_TURN_DEGREES) % FULL_TURN_DEGREES
-
-/** True when a rotation swaps the stored width and height. */
-internal fun swapsDimensions(rotationDegrees: Int): Boolean {
-    val normalized = normalizeRotation(rotationDegrees)
-    return normalized == QUARTER_TURN_DEGREES || normalized == THREE_QUARTER_TURN_DEGREES
+private fun rememberBackfillFailure(key: String) {
+    synchronized(backfillFailures) {
+        if (backfillFailures.size >= BACKFILL_FAILURE_MEMORY) {
+            val oldest = backfillFailures.iterator()
+            if (oldest.hasNext()) {
+                oldest.next()
+                oldest.remove()
+            }
+        }
+        backfillFailures.add(key)
+    }
 }
 
 private const val CONTENT_SCHEME = "content"
+private const val FILE_SCHEME = "file"
+private const val CONTENT_PREFIX = "content://"
 private const val ABSOLUTE_PATH_PREFIX = "/"
 private const val FILE_URI_PREFIX = "file://"
 private const val HTTP_PREFIX = "http://"

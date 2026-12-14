@@ -137,6 +137,9 @@ internal fun CameraViewModel.saveStillBitmap(displayName: String, bitmap: Bitmap
 
 /** Copies a staged video [file] to the current target. Invoke from Dispatchers.IO. */
 internal fun CameraViewModel.saveVideoStaged(displayName: String, file: java.io.File): Uri? {
+    // The muxer has finalized and the file is still a private cache file: add
+    // the poster here so the MediaStore (or SAF) copy is born with a thumbnail.
+    VideoPosterEmbedder.embed(file)
     val target = saveTargetMutable.value
     if (target is SaveTarget.SafTree) {
         val doc = SafDocuments.createVideoDoc(app.contentResolver, target.treeUri, "$displayName.mp4")

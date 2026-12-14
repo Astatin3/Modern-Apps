@@ -169,6 +169,9 @@ dependencies {
     implementation(libs.androidx.wear.compose.material)
     implementation(libs.androidx.wear.compose.foundation)
     implementation(project(":library:log"))
+    // Trailing video-poster box codec: every finished recording carries its own
+    // thumbnail, so the gallery needs no decode or cache for a camera video.
+    implementation(project(":library:media"))
     implementation(libs.kotlinx.coroutines.android)
     // Mockito is already a cataloged test dep used the same way by
     // sibling modules (e.g. :office): ContentResolver is final-method
