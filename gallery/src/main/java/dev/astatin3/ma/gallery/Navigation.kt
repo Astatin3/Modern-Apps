@@ -11,6 +11,7 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -88,18 +89,33 @@ private fun toSourceFolders(
 
 /** Everything the gallery entries need besides their own route arguments. */
 private class GalleryNav(
-    val snapshot: GallerySnapshot,
-    val grouping: Grouping,
+    private val snapshotState: State<GallerySnapshot?>,
+    private val groupingState: State<Grouping>,
+    private val favoritesState: State<Set<String>>,
+    private val treeUrisState: State<Set<String>>,
     val todayMs: Long,
     val zoneOffsetSeconds: Int,
-    val isRefreshing: Boolean,
-    val sourceFolders: List<SourceFolder>,
     val prefs: GalleryPrefs,
     val repository: GalleryRepository,
     val roots: RootsRepository,
     val scope: CoroutineScope,
     val backStack: NavBackStack<Route>,
-)
+) {
+    val snapshot: GallerySnapshot
+        get() = snapshotState.value ?: EMPTY_SNAPSHOT
+
+    val grouping: Grouping
+        get() = groupingState.value
+
+    val favorites: Set<String>
+        get() = favoritesState.value
+
+    val isRefreshing: Boolean
+        get() = snapshotState.value == null
+
+    val treeUris: Set<String>
+        get() = treeUrisState.value
+}
 
 @Composable
 fun Navigation() {
@@ -109,18 +125,19 @@ fun Navigation() {
     val roots = remember { RootsRepository(context, prefs, repository) }
     val scope = rememberCoroutineScope()
 
-    val snapshot by roots.snapshots.collectAsState(initial = null)
-    val grouping by prefs.grouping.collectAsState(initial = Grouping.ALL)
-    val favorites by prefs.favorites.collectAsState(initial = emptySet())
-    val treeUris by prefs.treeUris.collectAsState(initial = emptySet<String>())
-    val sourceFolders = remember(treeUris) { toSourceFolders(context, treeUris) }
+    val snapshotState = roots.snapshots.collectAsState(initial = null)
+    val groupingState = prefs.grouping.collectAsState(initial = Grouping.ALL)
+    val favoritesState = prefs.favorites.collectAsState(initial = emptySet())
+    val treeUrisState = prefs.treeUris.collectAsState(initial = emptySet<String>())
     val sidecar = remember { SidecarStore(context, prefs) }
     val messenger = rememberMessenger()
     val zone = remember { ZoneId.systemDefault() }
     val nav =
         GalleryNav(
-            snapshot = snapshot ?: EMPTY_SNAPSHOT,
-            grouping = grouping,
+            snapshotState = snapshotState,
+            groupingState = groupingState,
+            favoritesState = favoritesState,
+            treeUrisState = treeUrisState,
             todayMs =
                 remember {
                     LocalDate
@@ -136,8 +153,6 @@ fun Navigation() {
                         .atZone(zone)
                         .offset.totalSeconds
                 },
-            isRefreshing = snapshot == null,
-            sourceFolders = sourceFolders,
             prefs = prefs,
             repository = repository,
             roots = roots,
@@ -156,7 +171,7 @@ fun Navigation() {
     MainNavigation(nav.backStack) {
         shellEntry(nav)
         folderEntries(nav)
-        viewerEntries(nav, favorites, actions)
+        viewerEntries(nav, actions)
         dialogEntries(nav, actions)
     }
 }
@@ -164,6 +179,7 @@ fun Navigation() {
 private fun EntryProviderScope<Route>.shellEntry(nav: GalleryNav) {
     entry<Route.Gallery>(metadata = ListPage()) {
         val context = LocalContext.current
+        val sourceFolders = remember(nav.treeUris) { toSourceFolders(context, nav.treeUris) }
         val messenger = rememberMessenger()
         val addSource =
             rememberLauncherForActivityResult(PersistableOpenDocumentTree()) { uri ->
@@ -190,7 +206,7 @@ private fun EntryProviderScope<Route>.shellEntry(nav: GalleryNav) {
             onCreateFolder = { nav.backStack.add(Route.CreateFolder) },
             onRenameUserFolder = { nav.backStack.add(Route.RenameFolder(it)) },
             onDeleteUserFolder = { nav.backStack.add(Route.DeleteFolder(it)) },
-            sourceFolders = nav.sourceFolders,
+            sourceFolders = sourceFolders,
             onAddSourceFolder = { addSource.launch(null) },
             onRemoveSourceFolder = { uri ->
                 nav.scope.launch {
@@ -256,7 +272,6 @@ private fun EntryProviderScope<Route>.userFolderPickerEntry(nav: GalleryNav) {
 
 private fun EntryProviderScope<Route>.viewerEntries(
     nav: GalleryNav,
-    favorites: Set<String>,
     actions: ViewerActions,
 ) {
     entry<Route.Viewer>(metadata = FullscreenPage()) { route ->
@@ -281,7 +296,7 @@ private fun EntryProviderScope<Route>.viewerEntries(
         ViewerScreen(
             items = items,
             startId = route.startId,
-            favorites = favorites,
+            favorites = nav.favorites,
             onBack = { nav.backStack.pop() },
             onToggleFavorite = { id, favorite ->
                 nav.scope.launch { nav.prefs.setFavorite(id, favorite) }
