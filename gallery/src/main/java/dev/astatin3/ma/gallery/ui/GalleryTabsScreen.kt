@@ -15,7 +15,7 @@ import com.vayunmathur.library.ui.FloatingActionButton
 import com.vayunmathur.library.ui.IconAdd
 import com.vayunmathur.library.ui.IconButton
 import com.vayunmathur.library.ui.IconFolder
-import com.vayunmathur.library.ui.IconNewFolder
+import com.vayunmathur.library.ui.IconFolderOpen
 import com.vayunmathur.library.ui.IconPhotoLibrary
 import com.vayunmathur.library.ui.IconSearch
 import com.vayunmathur.library.ui.ScaffoldSearch
@@ -93,12 +93,12 @@ fun GalleryTabsScreen(
         },
         actions = {
             if (selectedTab == GalleryTab.FOLDERS) {
-                val addFolder = stringResource(R.string.action_add_folder)
+                val addSourceFolder = stringResource(R.string.add_source_folder)
                 IconButton(
                     onClick = onAddSourceFolder,
-                    modifier = Modifier.semantics { contentDescription = addFolder },
+                    modifier = Modifier.semantics { contentDescription = addSourceFolder },
                 ) {
-                    IconNewFolder()
+                    IconFolderOpen()
                 }
             }
         },

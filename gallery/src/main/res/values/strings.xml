@@ -26,7 +26,7 @@
     <!-- Folder list. -->
     <string name="source_folders">Source folders</string>
     <string name="source_folders_hint">Grant a folder to read motion-photo and burst folders</string>
-    <string name="action_add_folder">Add folder</string>
+    <string name="add_source_folder">Add source folder</string>
     <string name="source_folder_added">Folder added</string>
     <string name="source_folder_failed">Couldn\'t add folder</string>
     <string name="source_folder_removed">Folder removed</string>
