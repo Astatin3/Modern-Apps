@@ -223,6 +223,31 @@ object VideoFrameDecoder {
         )
     }
 
+    /**
+     * Whether an embedded poster of [posterWidth]x[posterHeight] is at least
+     * as large as what this request would decode: the request box (or, when
+     * unsized, [maxDimension]) must not need the poster upscaled. A small
+     * poster for a fullscreen request fails here so the real frame is decoded.
+     */
+    internal fun embeddedPosterCoversRequest(
+        posterWidth: Int,
+        posterHeight: Int,
+        box: Size?,
+        maxDimension: Int,
+    ): Boolean {
+        if (posterWidth <= 0 || posterHeight <= 0) return false
+        val boxWidth = box?.width?.takeIf { it > 0 }
+        val boxHeight = box?.height?.takeIf { it > 0 }
+        val needed = when {
+            boxWidth != null && boxHeight != null ->
+                minOf(boxWidth.toFloat() / posterWidth, boxHeight.toFloat() / posterHeight)
+            boxWidth != null -> boxWidth.toFloat() / posterWidth
+            boxHeight != null -> boxHeight.toFloat() / posterHeight
+            else -> maxDimension.toFloat() / maxOf(posterWidth, posterHeight)
+        }
+        return needed <= 1f
+    }
+
     /** Rotates [this] only when the retriever returned it in the stored orientation. */
     private fun Bitmap.rotateUnlessDisplayOriented(
         storedWidth: Int,
@@ -294,6 +319,13 @@ object VideoFrameDecoder {
     private fun decodeEmbeddedPoster(poster: VideoPosterTag.Poster, size: Size?): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(poster.jpeg, 0, poster.jpeg.size, bounds)
+        // The embedded poster is a small JPEG (the camera writes at most 640 px).
+        // A request that wants more pixels than it holds (a fullscreen page) must
+        // not be served by upscaling it: return null so the caller decodes the
+        // real frame through MediaMetadataRetriever.
+        if (!embeddedPosterCoversRequest(bounds.outWidth, bounds.outHeight, size, MAX_FRAME_DIMENSION)) {
+            return null
+        }
         val target = frameTargetSize(
             bounds.outWidth,
             bounds.outHeight,

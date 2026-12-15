@@ -80,6 +80,11 @@ internal fun ViewerPage(
                         .Builder(context)
                         .data(uri)
                         .videoFrameMillis(item.coverMs ?: FIRST_FRAME_MILLIS)
+                        // Fullscreen poster: request the full frame (capped at the
+                        // image library's max frame edge) instead of letting the
+                        // layout constraints decide — a grid-sized decode or the
+                        // camera's 640 px embedded poster would be upscaled softly.
+                        .size(com.vayunmathur.library.image.Size.Original)
                         .build()
                 }
             }

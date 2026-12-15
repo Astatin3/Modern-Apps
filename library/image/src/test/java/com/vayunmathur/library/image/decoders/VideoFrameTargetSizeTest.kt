@@ -49,6 +49,19 @@ class VideoFrameTargetSizeTest {
     }
 
     @Test
+    fun `a small embedded poster does not serve a fullscreen request`() {
+        // Camera-written posters are at most 640 px; a fullscreen box asks for
+        // more than they hold, so the decoder must decode the real frame.
+        assertFalse(VideoFrameDecoder.embeddedPosterCoversRequest(640, 360, Size(1080, 2160), 2048))
+        assertFalse(VideoFrameDecoder.embeddedPosterCoversRequest(640, 360, Size.Original, 2048))
+        // A grid tile fits inside the poster: the fast path stays.
+        assertTrue(VideoFrameDecoder.embeddedPosterCoversRequest(640, 360, Size(300, 300), 2048))
+        // A poster already decoded at the cap serves an unsized request.
+        assertTrue(VideoFrameDecoder.embeddedPosterCoversRequest(2048, 1152, null, 2048))
+        assertFalse(VideoFrameDecoder.embeddedPosterCoversRequest(0, 0, Size(300, 300), 2048))
+    }
+
+    @Test
     fun `degenerate boxes still yield a positive frame`() {
         assertEquals(Size(1, 1), VideoFrameDecoder.frameTargetSize(1920, 1080, 0, Size(1, 1), 2048))
         // A zero box is no box: the unsized cap applies instead.
