@@ -87,13 +87,8 @@ internal fun CameraViewModel.tryCaptureCamera2Still(): Boolean {
         hasJpegOutput = session.hasJpegOutput,
         nightRoute = nightPreviewActiveMutable.value || nightCaptureApplies(),
         processedRoute = warmthMutable.value != 0f || shadowsMutable.value != 0f,
-        // The shared Motion Photo eligibility (CameraPhotoCapture): a plain
-        // 4:3 PHOTO shot with no bake, the user's toggle on, and no effective
-        // AVIF selection would route to Motion Photo, so it is excluded from
-        // the direct Camera2 still. Read at capture time via
-        // [motionPhotoEligible], so a settings change after bind is honoured
-        // exactly as on the other route.
-        motionPhotoRoute = motionPhotoEligible(),
+        // The capture router diverts a Motion Photo press before this call,
+        // so a plain still here never has to exclude it.
         captureForResult = captureForResult,
         burst = burstActiveMutable.value,
     )

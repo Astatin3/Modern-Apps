@@ -14,8 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * queueing unbounded work — the shot is never dropped and never silently
  * rerouted to another format. Thread-safe: reserved on the capture
  * callback, released from the save worker. Same admission contract as
- * [MotionSaveQueue], separate instance so Motion and still saves bound
- * independently.
+ * the former Motion save queue, separate instance so the bounds stay
+ * independent.
  */
 class StillSaveQueue(val capacity: Int) {
 

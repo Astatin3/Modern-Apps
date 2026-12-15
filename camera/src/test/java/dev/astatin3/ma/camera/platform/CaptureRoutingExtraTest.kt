@@ -2,6 +2,8 @@ package dev.astatin3.ma.camera.platform
 import android.graphics.*
 import android.hardware.camera2.CameraMetadata
 import androidx.test.core.app.ApplicationProvider
+import dev.astatin3.ma.camera.data.setMotionPhotoDuration
+import dev.astatin3.ma.camera.platform.MotionPhotoDuration
 import kotlin.test.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -72,16 +74,16 @@ class CaptureRoutingExtraTest {
         val v=vm(); v.lastAeState=CameraMetadata.CONTROL_AE_STATE_SEARCHING; assertFalse(v.isAeConvergedForCapture()); v.lastAeState=null; assertTrue(v.isAeConvergedForCapture())
     }
     @Test fun routeDefaultsToMotionPhotoWhenEligible() { assertEquals(StillRoute.MOTION_PHOTO, vm().routeStillCapture()) }
-    @Test fun routeAvifSelectsSingle() { if(!StitchNative.isAvailable) return; val v=vm(); v.photoFormatMutable.value=PhotoFormat.AVIF; assertEquals(StillRoute.SINGLE,v.routeStillCapture()) }
+    @Test fun routeMotionPhotoWhenSettingOn() { val v=vm(); v.photoFormatMutable.value=PhotoFormat.AVIF; assertEquals(StillRoute.MOTION_PHOTO,v.routeStillCapture()); v.setMotionPhotoDuration(MotionPhotoDuration.OFF); assertEquals(StillRoute.SINGLE,v.routeStillCapture()) }
     @Test fun routeNightPreviewIsSingle() { val v=vm(); v.nightPreviewActiveMutable.value=true; assertEquals(StillRoute.SINGLE,v.routeStillCapture()) }
     @Test fun routeNightWhenDark() {
         val v=vm(); v.lowLightDetectedMutable.value=true; org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(v.nightCaptureApplies()); assertEquals(StillRoute.NIGHT,v.routeStillCapture())
         v.flashModeMutable.value=FlashMode.ON; assertFalse(v.nightCaptureApplies())
     }
-    @Test fun routeSingleWhenBakeOrWrongRatio() {
-        val w=vm(); w.warmthMutable.value=0.4f; assertEquals(StillRoute.SINGLE,w.routeStillCapture())
-        val wide=vm(); wide.aspectRatioMutable.value=AspectRatioOption.RATIO_16_9; assertEquals(StillRoute.SINGLE,wide.routeStillCapture())
+    @Test fun routeMotionPhotoIgnoresBakeAndRatio() {
+        val w=vm(); w.warmthMutable.value=0.4f; assertEquals(StillRoute.MOTION_PHOTO,w.routeStillCapture())
+        val wide=vm(); wide.aspectRatioMutable.value=AspectRatioOption.RATIO_16_9; assertEquals(StillRoute.MOTION_PHOTO,wide.routeStillCapture())
     }
     @Test fun takePhotoGuardsAndTimerCancel() {
         val v=vm(); v.takePhoto(); assertFalse(v.isCapturingMutable.value)
@@ -93,10 +95,5 @@ class CaptureRoutingExtraTest {
         val ex=dev.astatin3.ma.camera.platform.camera2.Camera2Executor("RouteBurst"); try {
             val v2=vm(); v2.registerCamera2Session(sessionWithRing(ex,false)); v2.startBurst(); assertTrue(v2.burstActiveMutable.value); v2.stopBurst(); assertFalse(v2.burstActiveMutable.value)
         } finally { ex.shutdown() }
-    }
-    @Test fun motionRingTrimsAndDrains() {
-        val v=vm(); fun frame(ts:Long):Bitmap{val b=Bitmap.createBitmap(4,4,Bitmap.Config.ARGB_8888); b.eraseColor(Color.RED); v.addMotionFrame(b,ts,90); return b}
-        frame(0L); frame(500_000_000L); frame(1_000_000_000L); val d=v.drainMotionFrames(); assertEquals(3,d.size); assertEquals(90,d[0].rotationDegrees); d.forEach{it.bitmap.recycle()}
-        val old=frame(0L); frame(60_000_000_000L); assertTrue(old.isRecycled); v.clearMotionFrames()
     }
 }

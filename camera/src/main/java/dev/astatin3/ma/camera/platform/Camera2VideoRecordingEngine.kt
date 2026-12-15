@@ -107,6 +107,7 @@ class Camera2VideoRecordingEngine(
     private val motionSupplier: () -> SceneMotion?,
     private val onMotionSample: (dev.astatin3.ma.camera.domain.FrameDiffSample) -> Unit,
     private val onError: (Exception) -> Unit,
+    private val onStreaming: () -> Unit = {},
 ) : VideoRecordingEngine {
     private var cameraThread: HandlerThread? = null
     private var cameraHandler: Handler? = null
@@ -334,7 +335,11 @@ class Camera2VideoRecordingEngine(
                                 // session took the camera): surface as an
                                 // engine error, never an uncaught crash.
                                 onError(e)
+                                return
                             }
+                            // The session is configured and the repeating
+                            // request is in: frames are about to be encoded.
+                            onStreaming()
                         }
 
                         override fun onConfigureFailed(session: CameraCaptureSession) {

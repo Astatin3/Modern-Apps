@@ -61,7 +61,6 @@ internal object StillEncoder {
         val effective = StillFormatRouting.effectiveFormat(
             requested = requested,
             nativeAvailable = StitchNative.isAvailable,
-            motionPhoto = false,
         )
         if (effective == StillFormat.AVIF) {
             if (exifTiff == null || exifTiff.isEmpty()) {

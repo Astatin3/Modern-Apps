@@ -16,7 +16,6 @@ import dev.astatin3.ma.camera.platform.TimerDuration
 import dev.astatin3.ma.camera.platform.VideoCodec
 import dev.astatin3.ma.camera.platform.applyManualControls
 import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
-import dev.astatin3.ma.camera.platform.clearMotionFrames
 import dev.astatin3.ma.camera.platform.currentCropAspectRatio
 import dev.astatin3.ma.camera.platform.registerLevelSensor
 import dev.astatin3.ma.camera.platform.unregisterLevelSensor
@@ -205,7 +204,6 @@ fun CameraViewModel.setVideoCodec(codec: VideoCodec) {
  */
 fun CameraViewModel.setMotionPhotoDuration(duration: MotionPhotoDuration) {
     motionPhotoDurationMutable.value = duration
-    if (!duration.isEnabled) clearMotionFrames()
     viewModelScope.launch { ds.setString("camera_motion_photo", duration.name) }
 }
 

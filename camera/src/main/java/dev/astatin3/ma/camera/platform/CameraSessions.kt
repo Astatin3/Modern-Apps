@@ -87,7 +87,6 @@ fun CameraViewModel.teardownSession() {
     // pushes them onto the live Camera2 session and readManualControlRanges()
     // re-asserts them after a rebind. Resetting silently wiped the user's pro
     // settings on every mode switch.
-    clearMotionFrames()
     Log.dev("CameraSessions", "teardownSession() #${sessionTeardownCount}")
 }
 

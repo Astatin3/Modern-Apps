@@ -1,21 +1,15 @@
 package dev.astatin3.ma.camera.platform
 
-import android.graphics.Bitmap
 import android.net.Uri
 import com.vayunmathur.library.log.Log
 import androidx.lifecycle.viewModelScope
-import dev.astatin3.ma.camera.data.MediaStoreSaver
 import dev.astatin3.ma.camera.data.saveProcessedStill
 import dev.astatin3.ma.camera.data.saveStillBytes
 import dev.astatin3.ma.camera.data.setLastCaptureUri
-import dev.astatin3.ma.camera.domain.MotionPhotoWriter
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.roundToInt
 
 /** Shutter-timer countdown tick (1s). */
 internal const val TIMER_TICK_MS = 1000L
@@ -92,9 +86,18 @@ internal fun CameraViewModel.capturePhoto() {
     // Claim in-flight synchronously so a second shutter tap (or a stacked
     // timer firing) can't start a concurrent capture.
     isCapturingMutable.value = true
+    val route = routeStillCapture()
+    // Motion Photo: a plain PHOTO press records one silent clip through the
+    // video engine instead of taking a still. It starts before the still
+    // pipeline touches the preview session, and never waits on the ZSL AE
+    // gate (there is no reprocessed frame to protect).
+    if (route == StillRoute.MOTION_PHOTO) {
+        captureMotionPhoto()
+        return
+    }
     // Plain stills take the direct Camera2 route; everything
-    // StillEnginePolicy excludes (night/processed/Motion/burst/result)
-    // routes to its dedicated Camera2 path below.
+    // StillEnginePolicy excludes (night/processed/burst/result) routes to
+    // its dedicated Camera2 path below.
     if (tryCaptureCamera2Still()) return
     // A ring (ZSL) press reprocesses the newest converged frame. While AE
     // is still searching after a lighting change that frame is exposed
@@ -105,16 +108,16 @@ internal fun CameraViewModel.capturePhoto() {
             awaitAeConvergence()
             // Teardown claims the flag while we wait; a dead session must not capture.
             if (!isCapturingMutable.value || activeCamera2Session !== session) return@launch
-            routeAndCapture()
+            captureStillRoute(route)
         }
     } else {
-        routeAndCapture()
+        captureStillRoute(route)
     }
 }
 
 /** Routes the claimed shutter press to its capture path (see [routeStillCapture]). */
-private fun CameraViewModel.routeAndCapture() {
-    when (routeStillCapture()) {
+private fun CameraViewModel.captureStillRoute(route: StillRoute) {
+    when (route) {
         StillRoute.NIGHT -> captureNightPhoto()
         StillRoute.MOTION_PHOTO -> captureMotionPhoto()
         StillRoute.SINGLE -> captureSinglePhoto()
@@ -125,10 +128,9 @@ private fun CameraViewModel.routeAndCapture() {
 internal enum class StillRoute { SINGLE, NIGHT, MOTION_PHOTO }
 
 /**
- * Picks the capture path for a shutter press. Choosing [StillRoute.MOTION_PHOTO] reserves a
- * [CameraViewModel.motionSaveQueue] slot, which the Motion Photo path releases once its save
- * lands; with every slot taken by earlier shots still encoding, the press takes a plain still
- * instead of waiting (#914).
+ * Picks the capture path for a shutter press. [StillRoute.MOTION_PHOTO] is a plain
+ * PHOTO press with the Motion Photo setting on: one silent clip through the video
+ * engine, saved as an ordinary `.mp4` instead of a still.
  */
 internal fun CameraViewModel.routeStillCapture(): StillRoute = when {
     // Night Sight mode (or auto-engaged night): the preview is bound with the vendor NIGHT
@@ -136,19 +138,11 @@ internal fun CameraViewModel.routeStillCapture(): StillRoute = when {
     // produce the multi-frame night image.
     nightPreviewActiveMutable.value -> StillRoute.SINGLE
     nightCaptureApplies() -> StillRoute.NIGHT
-    // A Motion Photo still must carry the manual exposure; with a long shutter the
-    // preview runs a capped split, so take the single path that locks the full
-    // exposure for the shot instead of inheriting the preview's.
+    // A still with a long manual shutter must lock the full exposure; the
+    // preview runs a capped split, so take the single path instead.
     stillExposureOverrideRequired() -> StillRoute.SINGLE
-    !motionPhotoEligible() -> StillRoute.SINGLE
-    motionSaveQueue.tryReserve() -> StillRoute.MOTION_PHOTO
-    else -> {
-        Log.status(
-            "CameraViewModel",
-            "${motionSaveQueue.pending} Motion Photos still saving; taking a plain still instead"
-        )
-        StillRoute.SINGLE
-    }
+    motionPhotoEligible() -> StillRoute.MOTION_PHOTO
+    else -> StillRoute.SINGLE
 }
 
 /**
@@ -170,32 +164,18 @@ internal fun CameraViewModel.stillCaptureIsZsl(): Boolean =
     activeCamera2Session?.hasRingOutput == true
 
 /**
- * Motion Photo for plain PHOTO captures (no warmth/shadows bake, not capturing for a caller).
- * Only at the native 4:3 ratio: the motion still is saved as raw JPEG bytes (to preserve the
- * Ultra HDR gain map + motion trailer), which can't carry CameraX's crop. For other ratios the
- * single-shot path saves a cropped JPEG.
+ * Whether a plain PHOTO press takes the Motion Photo path: the setting is on and
+ * this is a normal in-app PHOTO capture (not a caller's capture-for-result).
  *
- * The user's on/off setting gates first (off = plain stills always), and an
- * effective AVIF selection precludes the diversion (a Motion Photo is a JPEG
- * with an MP4 trailer): without that check a plain shot silently landed as
- * .jpg whatever the format setting said. Both this router and the Camera2
- * route in [tryCaptureCamera2Still] call this, so the decision is read once,
- * at capture time, on every route.
+ * The clip is an ordinary silent video, and the still is never written, so the
+ * still-only preconditions (AVIF selection, 4:3 native size, no warmth/shadows
+ * bake) no longer apply: the selected format and still crop are irrelevant to
+ * the recording, and the bake cannot be applied to the video.
  */
-internal fun CameraViewModel.motionPhotoEligible(): Boolean {
-    val avifPrecludes = dev.astatin3.ma.camera.domain.StillFormatRouting.avifPrecludesMotionPhoto(
-        requestedStillFormat(), StitchNative.isAvailable,
-    )
-    return dev.astatin3.ma.camera.domain.MotionPhotoEligibility.isEligible(
-        dev.astatin3.ma.camera.domain.MotionPhotoInputs(
-            enabled = motionPhotoDurationMutable.value.isEnabled,
-            plainPhoto = cameraModeMutable.value == CameraMode.PHOTO && !captureForResult,
-            noBake = warmthMutable.value == 0f && shadowsMutable.value == 0f,
-            avifPrecludes = avifPrecludes,
-            nativeFourThree = aspectRatioMutable.value == AspectRatioOption.RATIO_4_3,
-        )
-    )
-}
+internal fun CameraViewModel.motionPhotoEligible(): Boolean =
+    motionPhotoDurationMutable.value.isEnabled &&
+        cameraModeMutable.value == CameraMode.PHOTO &&
+        !captureForResult
 
 /**
  * Starts a press-and-hold burst: standard single-frame captures fired back-to-back (one in
@@ -265,21 +245,6 @@ fun CameraViewModel.startBurst() {
     shootNext(1)
 }
 
-/**
- * A captured Motion Photo still waiting for its clip: the JPEG bytes, the ring-buffer frames
- * drained at capture time (owned by the request and recycled once the save finishes), and the
- * capture-time orientation, mirroring and file name, so a camera flip or a later shot while
- * this one waits in the queue can't change how it is saved.
- */
-internal class MotionSaveRequest(
-    val jpegBytes: ByteArray,
-    val frames: List<CameraViewModel.MotionFrame>,
-    val rotationDegrees: Int,
-    val mirrored: Boolean,
-    val displayName: String
-)
-
-
 fun CameraViewModel.stopBurst() {
     // Release path for the press-and-hold gesture: only clears the loop flag. The in-flight
     // frame's save callback finishes the sequence (finishBurst) so a release between frames
@@ -287,147 +252,23 @@ fun CameraViewModel.stopBurst() {
     burstActiveMutable.value = false
 }
 
-/** Appends an analysis frame to the Motion-Photo ring buffer, trimming by age then count. */
-fun CameraViewModel.addMotionFrame(bitmap: Bitmap, timestampNanos: Long, rotationDegrees: Int) {
-    // Motion Photo off: buffer nothing. This call takes ownership of the
-    // bitmap, so recycle it rather than leak it.
-    if (!motionPhotoDurationMutable.value.isEnabled) {
-        bitmap.recycle()
-        return
-    }
-    synchronized(motionLock) {
-        motionFrames.addLast(CameraViewModel.MotionFrame(bitmap, timestampNanos, rotationDegrees))
-        val windowNanos = motionPhotoDurationMutable.value.seconds * 1_000_000_000L
-        val cutoff = timestampNanos - windowNanos
-        while (motionFrames.size > 1 && motionFrames.first().timestampNanos < cutoff) {
-            motionFrames.removeFirst().bitmap.recycle()
-        }
-        val maxFrames = (motionPhotoDurationMutable.value.seconds *
-            CameraViewModel.MOTION_FRAMES_PER_SECOND)
-            .coerceAtMost(CameraViewModel.MOTION_MAX_FRAMES_HARD_CAP)
-        while (motionFrames.size > maxFrames) {
-            motionFrames.removeFirst().bitmap.recycle()
-        }
-    }
-}
-
-internal fun CameraViewModel.drainMotionFrames(): List<CameraViewModel.MotionFrame> = synchronized(motionLock) {
-    val list = motionFrames.toList()
-    motionFrames.clear()
-    list
-}
-
-internal fun CameraViewModel.clearMotionFrames() = synchronized(motionLock) {
-    motionFrames.forEach { it.bitmap.recycle() }
-    motionFrames.clear()
-}
-
 /**
- * Captures a Motion Photo: the still (captured in-memory so its bytes can carry the trailer) plus
- * the buffered ring-buffer frames encoded to a short MP4 and appended as a Google Motion Photo
- * trailer. Falls back to saving the plain still if no frames are buffered or encoding fails.
- * The still may be Ultra HDR (gain map preserved); the appended clip is SDR at analysis resolution.
- *
- * The caller ([routeStillCapture]) has already reserved a [CameraViewModel.motionSaveQueue] slot.
- * The shutter is released as soon as the still is in memory; the clip is built and saved in the
- * background by [onMotionStillCaptured] (#914).
+ * Captures a Motion Photo: one fixed-length silent clip through the video
+ * engine, saved as an ordinary `.mp4` (no JPEG, no trailer). The shutter
+ * feedback fires now, and [CameraViewModel.isCapturing] stays claimed until
+ * the clip has been finalized.
  */
 internal fun CameraViewModel.captureMotionPhoto() {
-    val session = activeCamera2Session ?: run {
-        motionSaveQueue.release()
-        isCapturingMutable.value = false
-        return
-    }
-    isCapturingMutable.value = true
-    // Name, mirroring and orientation are fixed at the shutter press, not when the save runs.
-    val displayName = "IMG_${MediaStoreSaver.timestamp()}.jpg"
-    val mirrored = mirrorCaptures
-    session.capture(
-        mirrored = mirrored,
-        callback = object : dev.astatin3.ma.camera.platform.camera2.Camera2Session.StillCallback {
-            override fun onCaptureStarted() {
-                emitShutterFeedback()
-            }
-
-            override fun onStillCaptured(still: dev.astatin3.ma.camera.platform.camera2.CapturedStill) {
-                onMotionStillCaptured(
-                    MotionSaveRequest(
-                        still.jpegBytes, drainMotionFrames(),
-                        still.metadata.rotationDegrees, mirrored, displayName,
-                    )
-                )
-            }
-
-            override fun onStillFailed(message: String) {
-                Log.error("CameraViewModel", "Motion Photo capture failed; falling back to still: $message")
-                motionSaveQueue.release()
-                isCapturingMutable.value = false
-                captureSinglePhoto()
-            }
-        },
-    )
-}
-
-/**
- * The Motion Photo still is in memory: release the shutter now and finish the clip in the
- * background. Saves run on [CameraViewModel.motionSaveDispatcher] one at a time, in shot order
- * (the mutex is fair), inside [CameraViewModel.motionSaveScope], which outlives the screen so
- * a shot taken just before leaving still lands. The thumbnail updates when each save lands.
- */
-internal fun CameraViewModel.onMotionStillCaptured(request: MotionSaveRequest): Job {
-    isCapturingMutable.value = false
-    return motionSaveScope.launch(motionSaveDispatcher) {
-        val uri = try {
-            motionSaveMutex.withLock { motionPhotoSaver(request) }
-        } finally {
-            request.frames.forEach { it.bitmap.recycle() }
-            motionSaveQueue.release()
-        }
-        if (uri != null) setLastCaptureUri(uri)
-    }
+    emitShutterFeedback()
+    startRecording(timedSeconds = motionPhotoDurationMutable.value.seconds)
+    // startRecording refuses when it has no camera id (it surfaces the
+    // error itself); the shutter must not stay claimed with no clip coming.
+    if (!camera2RecordingMutable.value) isCapturingMutable.value = false
 }
 
 /** Signals the UI that the sensor started exposing a still. */
 internal fun CameraViewModel.emitShutterFeedback() {
     shutterFeedbackMutable.tryEmit(Unit)
-}
-
-/** Builds the clip for [request], appends it to the still and saves it. Blocking: call off main. */
-internal fun CameraViewModel.assembleAndSaveMotionPhoto(request: MotionSaveRequest): Uri? {
-    val frames = request.frames
-    // In-memory captures carry no ImageCapture.Metadata, so stamp GPS/orientation into the
-    // still bytes here (issue #731). Must happen BEFORE the MP4 trailer is appended —
-    // ExifInterface only understands a pure JPEG.
-    val stillBytes = stampStillBytes(request.jpegBytes, request.rotationDegrees, request.mirrored)
-    // Only frames matching the newest frame's dimensions are encoded (a rebind can change size).
-    val sized = frames.takeIf { it.isNotEmpty() }?.let { list ->
-        val w = list.last().bitmap.width
-        val h = list.last().bitmap.height
-        list.filter { it.bitmap.width == w && it.bitmap.height == h }
-    }.orEmpty()
-
-    val bytes = if (sized.size >= 2) {
-        val tmp = java.io.File(app.cacheDir, "motion_${System.currentTimeMillis()}.mp4")
-        val spanNs = (sized.last().timestampNanos - sized.first().timestampNanos).coerceAtLeast(1)
-        val fps = (sized.size * 1_000_000_000.0 / spanNs).roundToInt().coerceIn(5, 30)
-        // The clip's hint must agree with the still it trails: use the
-        // still's capture rotation, not an analysis frame's (the two
-        // are the same decision now, but the still is the authority).
-        val ok = MotionPhotoEncoder.encode(
-            sized.map { it.bitmap }, tmp, request.rotationDegrees, fps
-        )
-        if (ok && tmp.exists()) {
-            val mp4 = tmp.readBytes()
-            tmp.delete()
-            MotionPhotoWriter.assemble(stillBytes, mp4)
-        } else {
-            tmp.delete()
-            stillBytes
-        }
-    } else {
-        stillBytes
-    }
-    return saveStillBytes(request.displayName, bytes)
 }
 
 /**

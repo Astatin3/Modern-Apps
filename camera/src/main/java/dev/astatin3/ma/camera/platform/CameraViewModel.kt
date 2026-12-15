@@ -12,7 +12,6 @@ import android.net.Uri
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.data.SaveTarget
 import dev.astatin3.ma.camera.data.loadSettings
-import dev.astatin3.ma.camera.domain.MotionSaveQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -75,17 +74,6 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
 
         /** Safety cap on frames captured during a single press-and-hold burst. */
         const val BURST_MAX = 30
-
-        // Motion-Photo ring buffer: the window comes from the user's duration setting
-        // (issue #712); analysis frames are ~1.2 MP ARGB (~5 MB each), so the count cap
-        // scales with the chosen duration but is hard-capped to bound memory.
-        const val MOTION_FRAMES_PER_SECOND = 8
-        const val MOTION_MAX_FRAMES_HARD_CAP = 24
-
-        // Motion Photos still building after their shutter was released (#914). Each holds its
-        // drained frames (up to MOTION_MAX_FRAMES_HARD_CAP bitmaps) until encoded, so keep this
-        // small: one encoding plus one waiting. A press beyond it takes a plain still.
-        const val MAX_PENDING_MOTION_SAVES = 2
 
         // Processed stills (AVIF encodes above all) still saving after
         // their shutter was released. Each holds a full-res source until
@@ -282,18 +270,14 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     internal val shutterFeedbackMutable = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val shutterFeedback = shutterFeedbackMutable.asSharedFlow()
 
-    // Background Motion Photo saves (#914): the clip is built after the shutter is released.
-    // The scope is deliberately not cancelled in onCleared, so a save in progress still lands;
-    // the dispatcher and saver are vars only so tests can drive the state machine.
-    internal val motionSaveQueue = MotionSaveQueue(MAX_PENDING_MOTION_SAVES)
-    internal val motionSaveMutex = Mutex()
-    internal val motionSaveScope = CoroutineScope(
+    // A timed Motion Photo capture finalizes in this scope so the clip still
+    // lands when the screen is going away (viewModelScope is cancelled in
+    // onCleared). It is deliberately never cancelled.
+    internal val timedCaptureScope = CoroutineScope(
         SupervisorJob() + CoroutineExceptionHandler { _, e ->
-            Log.error("CameraViewModel", "Background Motion Photo save failed", e)
+            Log.error("CameraViewModel", "Timed capture finalize failed", e)
         }
     )
-    internal var motionSaveDispatcher: CoroutineDispatcher = Dispatchers.IO
-    internal var motionPhotoSaver: suspend (MotionSaveRequest) -> Uri? = { assembleAndSaveMotionPhoto(it) }
 
     // Background processed-still saves: the encode + MediaStore landing
     // runs after the shutter is released, one at a time (the mutex), in
@@ -591,15 +575,6 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
 
     internal val burstCountMutable = MutableStateFlow(0)
     val burstCount = burstCountMutable.asStateFlow()
-
-    /**
-     * One Motion-Photo ring-buffer entry: the last ~MOTION_WINDOW of analysis frames (RGB copies),
-     * fed by the PhotoAnalyzer off the shared analysis stream and drained when a Motion Photo is
-     * captured.
-     */
-    class MotionFrame(val bitmap: Bitmap, val timestampNanos: Long, val rotationDegrees: Int)
-    internal val motionFrames = ArrayDeque<MotionFrame>()
-    internal val motionLock = Any()
 
     internal val highSpeedActiveMutable = MutableStateFlow(false)
     val highSpeedActive = highSpeedActiveMutable.asStateFlow()

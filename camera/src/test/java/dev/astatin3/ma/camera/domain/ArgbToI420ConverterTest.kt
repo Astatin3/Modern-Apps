@@ -1,6 +1,5 @@
 package dev.astatin3.ma.camera.domain
 
-import dev.astatin3.ma.camera.platform.MotionPhotoEncoder
 import java.nio.ByteBuffer
 import kotlin.random.Random
 import kotlin.test.Test
@@ -9,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 /**
- * Known-frame checks for the Motion Photo ARGB → YUV 4:2:0 conversion: colour order, BT.601
+ * Known-frame checks for the AVIF encoder's ARGB → YUV 4:2:0 conversion: colour order, BT.601
  * values, row/pixel stride handling (padding bytes untouched), semi-planar aliasing and
  * bit-exactness against the previous per-pixel encoder loop.
  */

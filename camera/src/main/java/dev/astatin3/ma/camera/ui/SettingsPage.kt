@@ -159,10 +159,6 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
                 noiseReductionEnabled = noiseReductionEnabled,
                 edgeSharpeningEnabled = edgeSharpeningEnabled,
                 motionPhotoDuration = motionPhotoDuration,
-                // Effective AVIF only (native encoder present): a JPEG-fallback
-                // AVIF selection leaves Motion Photo available, as at capture.
-                motionPhotoBlockedByAvif = dev.astatin3.ma.camera.domain.StillFormatRouting
-                    .avifPrecludesMotionPhoto(viewModel.requestedStillFormat(), dev.astatin3.ma.camera.platform.StitchNative.isAvailable),
                 locationEnabled = locationEnabled,
                 onChooseFolder = {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -217,7 +213,6 @@ internal fun CameraSettingsContent(
     noiseReductionEnabled: Boolean,
     edgeSharpeningEnabled: Boolean,
     motionPhotoDuration: MotionPhotoDuration,
-    motionPhotoBlockedByAvif: Boolean,
     locationEnabled: Boolean,
     onChooseFolder: () -> Unit,
     onResetSaveLocation: () -> Unit,
@@ -266,7 +261,6 @@ internal fun CameraSettingsContent(
             noiseReductionEnabled = noiseReductionEnabled,
             edgeSharpeningEnabled = edgeSharpeningEnabled,
             motionPhotoDuration = motionPhotoDuration,
-            motionPhotoBlockedByAvif = motionPhotoBlockedByAvif,
             onNoiseReductionChange = onNoiseReductionChange,
             onEdgeSharpeningChange = onEdgeSharpeningChange,
             onMotionDurationChange = onMotionDurationChange,

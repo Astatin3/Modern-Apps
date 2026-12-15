@@ -1,6 +1,5 @@
 package dev.astatin3.ma.camera.platform
 
-import android.graphics.Bitmap
 import android.os.SystemClock
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
@@ -17,12 +16,9 @@ import dev.astatin3.ma.camera.domain.PlaneView
  * reads the Y (luminance) plane once and both (1) samples average brightness for night-mode
  * detection and (2) runs the ZXing QR decode.
  *
- * Runs on the ViewModel's dedicated analysis thread, not the main one: the decode plus the
- * Motion-Photo frame copy cost tens of ms per frame, and under STRATEGY_KEEP_ONLY_LATEST that
- * starved the analyzer of frames when it shared the main thread with preview rendering.
- *
- * When [onMotionFrame] is supplied it also emits a copy of each frame (bitmap + timestamp +
- * rotation) so the ViewModel can maintain a Motion-Photo ring buffer off this same stream.
+ * Runs on the ViewModel's dedicated analysis thread, not the main one: the decode cost
+ * tens of ms per frame, and under STRATEGY_KEEP_ONLY_LATEST that starved the analyzer of
+ * frames when it shared the main thread with preview rendering.
  */
 
 /**
@@ -32,19 +28,10 @@ import dev.astatin3.ma.camera.domain.PlaneView
  */
 internal const val QR_DECODE_INTERVAL_MS = 400L
 
-/**
- * Minimum gap between Motion-Photo RGB frame copies (ms). The ring buffer is
- * sized for [CameraViewModel.MOTION_FRAMES_PER_SECOND] (8 fps) and recycles
- * anything above it, so converting faster only churns bitmaps that are
- * immediately thrown away.
- */
-internal const val MOTION_FRAME_INTERVAL_MS = 125L
-
-/** Combined luminance, QR and Motion-Photo frame analyzer for the photo stream. */
+/** Combined luminance and QR analyzer for the photo stream. */
 class PhotoAnalyzer(
     private val onLuminance: (Float) -> Unit,
     private val onQrDetected: (String) -> Unit,
-    private val onMotionFrame: ((Bitmap, Long, Int) -> Unit)? = null,
     /**
      * Whether this analyzer runs its own QR-only ZXing decode. In PHOTO
      * the [QrBarcodeScanner] core owns decoding (QR + barcode formats,
@@ -70,31 +57,16 @@ class PhotoAnalyzer(
     // Last-run timestamps for the cadence-capped ops below. analyze() runs on
     // the single analysis executor, so plain fields are sufficient.
     private var lastDecodeAtMs = 0L
-    private var lastMotionAtMs = 0L
 
     /**
-     * Camera2 analysis-frame entry: the full consumer set (luma, QR,
-     * Motion-Photo copies) fed from an [AnalysisFrame]'s planes. Luma
-     * runs per frame from the Y plane in place; the two expensive ops
-     * (bitmap conversion for the Motion-Photo ring, ZXing decode) run
-     * at the same capped cadences as the legacy CameraX analyzer. The
-     * frame's [AnalysisFrame.rotationDegrees] replaces
-     * `imageInfo.rotationDegrees` for the Motion-Photo copies.
+     * Camera2 analysis-frame entry: the full consumer set (luma, QR) fed
+     * from an [AnalysisFrame]'s planes. Luma runs per frame from the Y plane
+     * in place; ZXing decode runs at the same capped cadence as the legacy
+     * CameraX analyzer.
      */
     fun onAnalysisFrame(frame: dev.astatin3.ma.camera.platform.camera2.AnalysisFrame) {
         onYPlane(frame.yPlane)
         val nowMs = SystemClock.elapsedRealtime()
-        if (onMotionFrame != null && nowMs - lastMotionAtMs >= MOTION_FRAME_INTERVAL_MS) {
-            lastMotionAtMs = nowMs
-            // Planes are copied here (bulk, sub-millisecond) and converted on
-            // [MotionFrameCopy]'s worker: converting a 1.2 MP frame on this
-            // thread held it for most of every slot and starved the other
-            // consumers, which is why the Motion-Photo ring only collected a
-            // few frames per shot.
-            MotionFrameCopy.submit(frame) { bitmap, timestampNs, rotationDegrees ->
-                onMotionFrame.invoke(bitmap, timestampNs, rotationDegrees)
-            }
-        }
         if (decodeQr && nowMs - lastDecodeAtMs >= QR_DECODE_INTERVAL_MS) {
             lastDecodeAtMs = nowMs
             val bytes = copyYPlaneTight(frame.yPlane, frame.width, frame.height)

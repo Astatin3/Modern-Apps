@@ -11,7 +11,7 @@ class StillFormatRoutingTest {
     fun avifHonouredWhenNativeAvailable() {
         assertEquals(
             StillFormat.AVIF,
-            StillFormatRouting.effectiveFormat(StillFormat.AVIF, nativeAvailable = true, motionPhoto = false),
+            StillFormatRouting.effectiveFormat(StillFormat.AVIF, nativeAvailable = true),
         )
     }
 
@@ -19,15 +19,7 @@ class StillFormatRoutingTest {
     fun avifFallsBackToJpegWhenNativeMissing() {
         assertEquals(
             StillFormat.JPEG,
-            StillFormatRouting.effectiveFormat(StillFormat.AVIF, nativeAvailable = false, motionPhoto = false),
-        )
-    }
-
-    @Test
-    fun motionPhotosAlwaysStayJpeg() {
-        assertEquals(
-            StillFormat.JPEG,
-            StillFormatRouting.effectiveFormat(StillFormat.AVIF, nativeAvailable = true, motionPhoto = true),
+            StillFormatRouting.effectiveFormat(StillFormat.AVIF, nativeAvailable = false),
         )
     }
 
@@ -35,7 +27,7 @@ class StillFormatRoutingTest {
     fun jpegStaysJpeg() {
         assertEquals(
             StillFormat.JPEG,
-            StillFormatRouting.effectiveFormat(StillFormat.JPEG, nativeAvailable = true, motionPhoto = false),
+            StillFormatRouting.effectiveFormat(StillFormat.JPEG, nativeAvailable = true),
         )
     }
 
@@ -113,15 +105,6 @@ class StillFormatRoutingTest {
             StillFormatRouting.StillSaveRoute.JPEG_BYTES,
             StillFormatRouting.stillSaveRoute(StillFormat.JPEG, ultraHdrSource = false),
         )
-    }
-
-    @Test
-    fun avifPrecludesMotionPhotoDiversionOnlyWhenEffective() {
-        assertTrue(StillFormatRouting.avifPrecludesMotionPhoto(StillFormat.AVIF, nativeAvailable = true))
-        // No native encoder: AVIF honestly falls back to JPEG, so the
-        // Motion Photo diversion is unchanged.
-        assertFalse(StillFormatRouting.avifPrecludesMotionPhoto(StillFormat.AVIF, nativeAvailable = false))
-        assertFalse(StillFormatRouting.avifPrecludesMotionPhoto(StillFormat.JPEG, nativeAvailable = true))
     }
 
     @Test

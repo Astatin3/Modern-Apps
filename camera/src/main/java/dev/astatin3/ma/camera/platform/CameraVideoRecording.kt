@@ -108,9 +108,13 @@ fun CameraViewModel.toggleRecording() {
 }
 
 @android.annotation.SuppressLint("MissingPermission")
-internal fun CameraViewModel.startRecording() {
+internal fun CameraViewModel.startRecording(timedSeconds: Int? = null) {
     if (isRecordingMutable.value || camera2RecordingMutable.value) return
     val recordingMode = cameraModeMutable.value
+    // A timed Motion Photo capture is a PHOTO-mode shot on the video pipeline:
+    // always silent, whatever the mic state, and never the recording UI's
+    // stop/pause flow.
+    val timed = timedSeconds != null
 
     // Codec choice from the bind-time settings snapshot, probed against the
     // platform encoder registry (the Camera2 engine configures MediaCodec
@@ -184,7 +188,8 @@ internal fun CameraViewModel.startRecording() {
     val timestamp = MediaStoreSaver.timestamp()
     val displayName = "${recordingPrefix(recordingMode)}_$timestamp"
     val cacheFile = java.io.File(app.cacheDir, "VID_$timestamp.mp4")
-    val audioEnabled = (recordingMode == CameraMode.VIDEO || recordingMode == CameraMode.CINEMATIC) &&
+    val audioEnabled = !timed &&
+        (recordingMode == CameraMode.VIDEO || recordingMode == CameraMode.CINEMATIC) &&
         !micMutedMutable.value
 
     val config = CustomRecordingConfig(
@@ -214,6 +219,7 @@ internal fun CameraViewModel.startRecording() {
         motionSupplier = { sceneMotionEstimator.lastClassification },
         onMotionSample = { sample -> onSceneMotionSample(sample) },
         onError = { e -> onVideoEngineError(e) },
+        onStreaming = { onRecordingStreaming() },
     )
     // Release the preview session BEFORE arming the recording: teardownSession()
     // stops any live engine, and an armed-but-pending recording is stopped by it
@@ -241,7 +247,13 @@ internal fun CameraViewModel.startRecording() {
         )
     camera2RecordingState.startPending = true
     camera2RecordingState.startLaunched = false
+    camera2RecordingState.timedCaptureStopJob?.cancel()
+    camera2RecordingState.timedCaptureStopJob = null
+    camera2RecordingState.timedCaptureSeconds = timedSeconds
     camera2RecordingMutable.value = true
+    // teardownSession() above cleared isCapturing; a timed capture keeps the
+    // shutter busy until its clip has been finalized.
+    if (timed) isCapturingMutable.value = true
     // A pending start whose recording preview never publishes a surface would
     // latch recordingActive forever, leaving the record button dead (presses only
     // cancel the pending start). Abort it back to the live preview instead.
@@ -308,8 +320,13 @@ internal fun CameraViewModel.registerRecordingPreviewSurface(surface: android.vi
                 onCamera2RecordingFinalized(outcome)
             }
             state.startPending = false
-            isRecordingMutable.value = true
-            startRecordingTimer()
+            // A timed Motion Photo capture never enters the recording UI: no
+            // red stop button, no paused snapshot, no duration readout. Its
+            // auto-stop is scheduled once the engine streams frames.
+            if (state.timedCaptureSeconds == null) {
+                isRecordingMutable.value = true
+                startRecordingTimer()
+            }
         } catch (e: Exception) {
             Log.error("Camera2Recorder", "Camera2 recording failed to start", e)
             state.engine = null
@@ -318,11 +335,33 @@ internal fun CameraViewModel.registerRecordingPreviewSurface(surface: android.vi
             state.previewSurface = null
             state.previewStreamSize = null
             state.pendingCameraId = null
+            state.timedCaptureStopJob?.cancel()
+            state.timedCaptureStopJob = null
+            state.timedCaptureSeconds = null
             camera2RecordingMutable.value = false
+            isCapturingMutable.value = false
             cacheFile.delete()
             com.vayunmathur.library.util.AppMessages.show(
                 app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed)
             )
+        }
+    }
+}
+
+/**
+ * Starts a timed capture's clock once the engine reports its session is
+ * streaming (frames are actually being encoded), then stops the recording
+ * after the configured length. Posting to main keeps the stop and the
+ * state writes on the same thread as the rest of the recording state.
+ */
+private fun CameraViewModel.onRecordingStreaming() {
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        val state = camera2RecordingState
+        val seconds = state.timedCaptureSeconds ?: return@post
+        if (!camera2RecordingMutable.value || state.timedCaptureStopJob != null) return@post
+        state.timedCaptureStopJob = timedCaptureScope.launch {
+            delay(seconds * 1000L)
+            if (camera2RecordingMutable.value) stopCamera2Recording()
         }
     }
 }
@@ -342,9 +381,13 @@ private fun CameraViewModel.onVideoEngineError(e: Exception) {
 /** Stops the in-flight Camera2 recording (or cancels a pending start). */
 fun CameraViewModel.stopCamera2Recording() {
     val engine = camera2RecordingState.engine
+    camera2RecordingState.timedCaptureStopJob?.cancel()
+    camera2RecordingState.timedCaptureStopJob = null
     stopRecordingTimer()
     isRecordingMutable.value = false
     if (engine == null) {
+        camera2RecordingState.timedCaptureSeconds = null
+        isCapturingMutable.value = false
         camera2RecordingMutable.value = false
         return
     }
@@ -360,12 +403,21 @@ fun CameraViewModel.stopCamera2Recording() {
         camera2RecordingState.previewSurface = null
         camera2RecordingState.previewStreamSize = null
         camera2RecordingState.pendingCameraId = null
+        camera2RecordingState.timedCaptureSeconds = null
         camera2RecordingMutable.value = false
+        isCapturingMutable.value = false
         return
     }
     // engine.stop() joins its drain threads; run it off the main thread.
     // The outcome callback (save/error + preview restore) fires from there.
-    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+    // A timed capture finalizes in its own scope so the clip still lands
+    // when the screen is going away (and viewModelScope is cancelled).
+    val scope = if (camera2RecordingState.timedCaptureSeconds != null) {
+        timedCaptureScope
+    } else {
+        viewModelScope
+    }
+    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
         engine.stop()
     }
 }
@@ -373,6 +425,7 @@ fun CameraViewModel.stopCamera2Recording() {
 /** Finalize for the Camera2 engine: save the staged file or surface the error. */
 private fun CameraViewModel.onCamera2RecordingFinalized(outcome: VideoRecordingOutcome) {
     val cacheFile = outcome.outputFile
+    val timed = camera2RecordingState.timedCaptureSeconds != null
     val displayName = camera2RecordingState.displayName ?: cacheFile.nameWithoutExtension
     val recordingMode = camera2RecordingState.mode ?: CameraMode.VIDEO
     val timestamp = camera2RecordingState.timestamp ?: ""
@@ -383,7 +436,11 @@ private fun CameraViewModel.onCamera2RecordingFinalized(outcome: VideoRecordingO
     camera2RecordingState.pendingCameraId = null
     camera2RecordingState.startPending = false
     camera2RecordingState.startLaunched = false
+    camera2RecordingState.timedCaptureStopJob?.cancel()
+    camera2RecordingState.timedCaptureStopJob = null
+    camera2RecordingState.timedCaptureSeconds = null
     camera2RecordingMutable.value = false
+    if (timed) isCapturingMutable.value = false
     if (outcome.error != null) {
         Log.error("Camera2Recorder", "Recording failed; discarding ${cacheFile.name}", outcome.error)
         cacheFile.delete()
@@ -392,7 +449,8 @@ private fun CameraViewModel.onCamera2RecordingFinalized(outcome: VideoRecordingO
         )
         return
     }
-    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+    val saveScope = if (timed) timedCaptureScope else viewModelScope
+    saveScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         if (!cacheFile.exists()) return@launch
         val fileToSave = if (recordingMode == CameraMode.TIMELAPSE) {
             remuxTimelapse(cacheFile, timestamp)

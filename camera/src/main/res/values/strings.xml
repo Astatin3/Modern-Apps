@@ -89,17 +89,13 @@
     <string name="photo_format_jpeg_label">JPEG</string>
     <string name="photo_format_jpeg_description">Most compatible</string>
     <string name="photo_format_avif_label">AVIF</string>
-    <string name="photo_format_avif_description">Smaller files, slower to save; Ultra HDR and Motion Photos stay JPEG</string>
+    <string name="photo_format_avif_description">Smaller files, slower to save; Ultra HDR stays JPEG</string>
 
     <!-- Motion-Photo settings (SettingsPage, issue #712) -->
     <!-- SettingsPage: section header for the motion-photo on/off toggle -->
     <string name="settings_motion_photo">Motion photo</string>
     <!-- SettingsPage: summary explaining the motion-photo toggle -->
-    <string name="settings_motion_photo_description">Save a short clip with each photo</string>
-    <!-- SettingsPage: reason shown under the motion-photo dropdown when AVIF is the effective format and Off is stored -->
-    <string name="settings_motion_photo_requires_jpeg">Motion Photo needs JPEG</string>
-    <!-- SettingsPage: hint under the motion-photo dropdown when AVIF is effective but a clip length is stored -->
-    <string name="settings_motion_photo_inactive_avif">Inactive while AVIF is selected: Motion Photo needs JPEG</string>
+    <string name="settings_motion_photo_description">Record a short clip instead of a photo</string>
     <!-- SettingsPage: Off entry of the single motion-photo dropdown -->
     <string name="settings_motion_photo_off">Off</string>
     <!-- SettingsPage: section header for motion-photo clip-length selection -->

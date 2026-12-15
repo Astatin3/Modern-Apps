@@ -117,7 +117,6 @@ class CameraCovC2SettingsTest {
             CameraPostProcessingSettings(
                 noiseReductionEnabled = noise, edgeSharpeningEnabled = edge,
                 motionPhotoDuration = duration,
-                motionPhotoBlockedByAvif = false,
                 onNoiseReductionChange = { noise = it },
                 onEdgeSharpeningChange = { edge = it },
                 onMotionDurationChange = { duration = it },
@@ -141,7 +140,6 @@ class CameraCovC2SettingsTest {
             CameraPostProcessingSettings(
                 noiseReductionEnabled = true, edgeSharpeningEnabled = true,
                 motionPhotoDuration = duration,
-                motionPhotoBlockedByAvif = false,
                 onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
                 onMotionDurationChange = { duration = it },
             )
@@ -156,54 +154,11 @@ class CameraCovC2SettingsTest {
         assertEquals(MotionPhotoDuration.OFF, duration)
     }
 
-    @Test fun motionPhotoAvifKeepsStoredDurationAndOffSelectable() {
-        var duration = MotionPhotoDuration.THREE
-        rule.setContent {
-            CameraPostProcessingSettings(
-                noiseReductionEnabled = true, edgeSharpeningEnabled = true,
-                motionPhotoDuration = duration,
-                motionPhotoBlockedByAvif = true,
-                onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
-                onMotionDurationChange = { duration = it },
-            )
-        }
-        // The control shows the stored value, not a fabricated Off, and stays usable.
-        rule.onNodeWithText("3 seconds", substring = true)
-            .assertIsDisplayed()
-            .assertIsEnabled()
-            .performClick()
-        rule.waitForIdle()
-        rule.onNodeWithText(str(dev.astatin3.ma.camera.R.string.settings_motion_photo_off))
-            .performClick()
-        assertEquals(MotionPhotoDuration.OFF, duration)
-    }
-
-    @Test fun motionPhotoAvifDisablesClipLengths() {
-        var duration = MotionPhotoDuration.THREE
-        rule.setContent {
-            CameraPostProcessingSettings(
-                noiseReductionEnabled = true, edgeSharpeningEnabled = true,
-                motionPhotoDuration = duration,
-                motionPhotoBlockedByAvif = true,
-                onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
-                onMotionDurationChange = { duration = it },
-            )
-        }
-        rule.onNodeWithText("3 seconds", substring = true).performClick()
-        rule.waitForIdle()
-        // Off stays available; every clip length is disabled.
-        rule.onNode(hasText("1 second") and isNotEnabled()).assertExists()
-        rule.onNode(hasText("3 seconds") and isNotEnabled()).assertExists()
-        rule.onNode(hasText("5 seconds") and isNotEnabled()).assertExists()
-        assertEquals(MotionPhotoDuration.THREE, duration, "disabled entries must not alter the setting")
-    }
-
     @Test fun motionPhotoOffShownAndCapturePathOffOnJpeg() {
         rule.setContent {
             CameraPostProcessingSettings(
                 noiseReductionEnabled = true, edgeSharpeningEnabled = true,
                 motionPhotoDuration = MotionPhotoDuration.OFF,
-                motionPhotoBlockedByAvif = false,
                 onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
                 onMotionDurationChange = {},
             )

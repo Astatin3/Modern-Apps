@@ -28,8 +28,6 @@ data class StillEngineInput(
     val nightRoute: Boolean = false,
     /** Warmth/shadows/portrait bake applied after the still. */
     val processedRoute: Boolean = false,
-    /** Motion Photo (JPEG + MP4 trailer from the analysis ring buffer). */
-    val motionPhotoRoute: Boolean = false,
     /** Capture-for-result (`ACTION_IMAGE_CAPTURE`) for a caller. */
     val captureForResult: Boolean = false,
     /** Press-and-hold burst (a sequence, not a plain single capture). */
@@ -88,7 +86,6 @@ object StillEnginePolicy {
         !input.hasJpegOutput -> "no JPEG output on the Camera2 session"
         input.nightRoute -> "night captures take the night route"
         input.processedRoute -> "processed (bake/bokeh) captures take the processed route"
-        input.motionPhotoRoute -> "Motion Photo takes its own route"
         input.captureForResult -> "capture-for-result takes its own route"
         input.burst -> "burst takes its own route"
         else -> null

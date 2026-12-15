@@ -31,19 +31,12 @@ import dev.astatin3.ma.camera.platform.MotionPhotoDuration
  * edge-sharpening toggles (issue #662) plus the single Motion Photo dropdown
  * (Off or a clip length, issue #712). Stateless: the caller passes values plus
  * change callbacks.
- *
- * [motionPhotoBlockedByAvif] is an effective AVIF selection: a Motion Photo is
- * a JPEG with an MP4 trailer, so the clip lengths render disabled with that
- * reason while Off stays selectable. The control always shows the stored
- * choice (a duration selected under AVIF stays visible, marked inactive), and
- * captures stay plain stills.
  */
 @Composable
 fun CameraPostProcessingSettings(
     noiseReductionEnabled: Boolean,
     edgeSharpeningEnabled: Boolean,
     motionPhotoDuration: MotionPhotoDuration,
-    motionPhotoBlockedByAvif: Boolean,
     onNoiseReductionChange: (Boolean) -> Unit,
     onEdgeSharpeningChange: (Boolean) -> Unit,
     onMotionDurationChange: (MotionPhotoDuration) -> Unit,
@@ -98,7 +91,6 @@ fun CameraPostProcessingSettings(
                     MotionPhotoDuration.entries.forEach { duration ->
                         SelectableDropdownMenuItem(
                             selected = duration == motionPhotoDuration,
-                            enabled = !motionPhotoBlockedByAvif || duration == MotionPhotoDuration.OFF,
                             onClick = {
                                 onMotionDurationChange(duration)
                                 motionExpanded = false
@@ -110,18 +102,6 @@ fun CameraPostProcessingSettings(
                         )
                     }
                 }
-            }
-            if (motionPhotoBlockedByAvif) {
-                Text(
-                    stringResource(
-                        if (motionPhotoDuration.isEnabled) {
-                            R.string.settings_motion_photo_inactive_avif
-                        } else {
-                            R.string.settings_motion_photo_requires_jpeg
-                        }
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
             }
         }
     }

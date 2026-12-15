@@ -19,7 +19,6 @@ import dev.astatin3.ma.camera.platform.BokehAnalyzer
 import dev.astatin3.ma.camera.platform.CameraMode
 import dev.astatin3.ma.camera.platform.CameraViewModel
 import dev.astatin3.ma.camera.platform.PhotoAnalyzer
-import dev.astatin3.ma.camera.platform.addMotionFrame
 import dev.astatin3.ma.camera.platform.applyExposureCompensation
 import dev.astatin3.ma.camera.platform.applyImageCaptureFlashMode
 import dev.astatin3.ma.camera.platform.camera2.toBitmapFromPlanes
@@ -187,10 +186,6 @@ internal fun CameraScreenEffects(
                 val analyzer = PhotoAnalyzer(
                     onLuminance = { viewModel.onLuminance(it) },
                     onQrDetected = { viewModel.setQrResult(it) },
-                    // Motion-Photo ring buffer only in plain PHOTO mode.
-                    onMotionFrame = if (cameraMode == CameraMode.PHOTO) {
-                        { bmp, ts, rot -> viewModel.addMotionFrame(bmp, ts, rot) }
-                    } else null,
                     decodeQr = false,
                 )
                 viewModel.setAnalysisSink { frame ->

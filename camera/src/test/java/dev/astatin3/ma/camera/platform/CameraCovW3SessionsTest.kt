@@ -88,7 +88,7 @@ class CameraCovW3SessionsTest {
         assertFalse(v.videoSnapshotSupported.value); assertFalse(v.focusLocked.value)
     }
 
-    @Test fun teardownClearsMotionAndSessionFlags() { val v=vm(); dirtyTeardownState(v); v.teardownSession(); assertTeardownCleared(v); assertTrue(v.drainMotionFrames().isEmpty()) }
+    @Test fun teardownClearsSessionFlags() { val v=vm(); dirtyTeardownState(v); v.teardownSession(); assertTeardownCleared(v) }
     @Test fun noSessionCaptureDegrades() { val v=vm(); v.capturePhoto(); assertFalse(v.isCapturing.value) }
 
 }

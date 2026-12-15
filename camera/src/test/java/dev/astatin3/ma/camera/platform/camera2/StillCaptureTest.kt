@@ -182,11 +182,10 @@ class StillCaptureTest {
         val nightReason = StillEnginePolicy.exclusionReason(plain.copy(nightRoute = true)).orEmpty()
         assertTrue(nightReason.contains("night captures take the night route"), nightReason)
         assertFalse(StillEnginePolicy.usesCamera2(plain.copy(processedRoute = true)))
-        assertFalse(StillEnginePolicy.usesCamera2(plain.copy(motionPhotoRoute = true)))
         assertFalse(StillEnginePolicy.usesCamera2(plain.copy(captureForResult = true)))
         assertFalse(StillEnginePolicy.usesCamera2(plain.copy(burst = true)))
         for (routed in listOf(
-            plain.copy(processedRoute = true), plain.copy(motionPhotoRoute = true),
+            plain.copy(processedRoute = true),
             plain.copy(captureForResult = true), plain.copy(burst = true),
         )) {
             assertEquals(StillEngine.CAMERA2_ROUTED, StillEnginePolicy.select(routed))

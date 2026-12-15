@@ -91,6 +91,5 @@ class CameraCovC2SessionsTest {
 
     @Test fun captureEntriesNoOpsWithoutSession() { val v=vm(); v.takePhoto(); v.capturePhoto(); assertFalse(v.isCapturing.value); v.startBurst(); v.stopBurst(); assertFalse(v.burstActive.value) }
     @Test fun saveRoutingWritesOrDegrades() { val v=vm(); v.saveStillBytes("c2.jpg", byteArrayOf(1,2,3)); v.teardownSession(); assertTeardownCleared(v) }
-    @Test fun motionRingDrainsInOrder() { val v=vm(); val b=android.graphics.Bitmap.createBitmap(4,4,android.graphics.Bitmap.Config.ARGB_8888); v.addMotionFrame(b,100L,0); v.addMotionFrame(b,200L,90); assertEquals(listOf(100L,200L), v.drainMotionFrames().map{it.timestampNanos}); v.clearMotionFrames(); assertTrue(v.drainMotionFrames().isEmpty()) }
 
 }

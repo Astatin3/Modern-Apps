@@ -252,17 +252,14 @@ class Camera2AvifRoutingTest {
             val session = streamingSession(executor, handle)
             val viewModel = vm()
             viewModel.registerCamera2Session(session)
-            // Default plain shot (PHOTO, 4:3, no bake): Motion-eligible.
-            // JPEG keeps the diversion; AVIF (set after bind) must not.
+            // Motion Photo never reaches this path: capturePhoto diverts it
+            // before tryCaptureCamera2Still, so a plain still takes the direct
+            // Camera2 route whatever the selected format is.
             viewModel.photoFormatMutable.value = PhotoFormat.JPEG
-            assertFalse(viewModel.tryCaptureCamera2Still())
-            executor.drain()
-            assertEquals(0, handle.stillRequests.size)
-
-            viewModel.photoFormatMutable.value = PhotoFormat.AVIF
             assertTrue(viewModel.tryCaptureCamera2Still())
             executor.drain()
             assertEquals(1, handle.stillRequests.size)
+
             session.close()
             executor.drain()
         } finally {

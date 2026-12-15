@@ -20,6 +20,12 @@ internal class Camera2RecordingState {
     var mode: CameraMode? = null
     var timestamp: String? = null
 
+    /** Fixed clip length of a timed Motion Photo capture; null for a normal recording. */
+    var timedCaptureSeconds: Int? = null
+
+    /** Auto-stop coroutine for a timed Motion Photo capture. */
+    var timedCaptureStopJob: kotlinx.coroutines.Job? = null
+
     /** True while a Camera2 recording owns the camera (UI shows its preview). */
     val recordingActive = MutableStateFlow(false)
 

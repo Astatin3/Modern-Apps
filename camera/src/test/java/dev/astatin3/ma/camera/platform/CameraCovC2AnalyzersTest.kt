@@ -30,8 +30,8 @@ class CameraCovC2AnalyzersTest {
 
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     @Test fun photoAnalyzerReportsLuminanceViaFrameAndPlane() {
-        var lum:Float?=null; var motion=0; val a=PhotoAnalyzer(onLuminance={lum=it},onQrDetected={},onMotionFrame={_:Bitmap,_,_->motion++})
-        a.onAnalysisFrame(FakeFrame()); a.onAnalysisFrame(FakeFrame()); assertTrue(lum!=null && lum!! in 0f..255f); assertTrue(motion<=1)
+        var lum:Float?=null; val a=PhotoAnalyzer(onLuminance={lum=it},onQrDetected={})
+        a.onAnalysisFrame(FakeFrame()); a.onAnalysisFrame(FakeFrame()); assertTrue(lum!=null && lum!! in 0f..255f)
         lum=null; a.onYPlane(FakeFrame().yPlane); assertNotNull(lum)
     }
     @Test fun photoAnalyzerHandlesEmptyPlane() {

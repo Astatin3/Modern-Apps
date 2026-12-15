@@ -1,5 +1,4 @@
 package dev.astatin3.ma.camera.platform
-import android.graphics.Bitmap
 import java.nio.ByteBuffer
 import kotlin.test.*
 import org.junit.runner.RunWith
@@ -27,21 +26,21 @@ class PhotoAnalyzerCadenceTest {
         override fun close() { closed = true }
     }
 
-    private fun age(a: PhotoAnalyzer) { for (n in listOf("lastMotionAtMs","lastDecodeAtMs")) PhotoAnalyzer::class.java.getDeclaredField(n).apply{isAccessible=true}.setLong(a,-10_000L) }
-    @Test fun agedCadenceRunsMotionQrAndLuma() {
-        var lum: Float? = null; var motion=0; var ts=-1L; var rot=-1
-        val a = PhotoAnalyzer(onLuminance={lum=it}, onQrDetected={}, onMotionFrame={_:Bitmap,t:Long,r:Int->motion++;ts=t;rot=r})
+    private fun age(a: PhotoAnalyzer) { PhotoAnalyzer::class.java.getDeclaredField("lastDecodeAtMs").apply{isAccessible=true}.setLong(a,-10_000L) }
+    @Test fun agedCadenceRunsQrAndLuma() {
+        var lum: Float? = null
+        val a = PhotoAnalyzer(onLuminance={lum=it}, onQrDetected={})
         age(a); a.onAnalysisFrame(FakeFrame())
-        assertTrue(lum!=null && lum!! in 0f..255f); assertTrue(motion<=1); if(motion==1){assertEquals(42L,ts);assertEquals(90,rot)}
+        assertTrue(lum!=null && lum!! in 0f..255f)
     }
     @Test fun throwingCallbacksDoNotBreakFrame() {
-        val a = PhotoAnalyzer(onLuminance={}, onQrDetected={throw IllegalStateException("gone")}, onMotionFrame={_,_,_->throw IllegalArgumentException("closed")})
+        val a = PhotoAnalyzer(onLuminance={}, onQrDetected={throw IllegalStateException("gone")})
         age(a); a.onAnalysisFrame(FakeFrame()) // must not throw
     }
-    @Test fun freshCadenceSkipsExpensiveOpsButReportsLuma() {
-        var motion=0; var lum:Float?=null
-        val a = PhotoAnalyzer(onLuminance={lum=it}, onQrDetected={}, onMotionFrame={_,_,_->motion++})
-        a.onAnalysisFrame(FakeFrame()); assertEquals(0,motion); assertNotNull(lum)
+    @Test fun freshCadenceSkipsDecodeButReportsLuma() {
+        var lum:Float?=null
+        val a = PhotoAnalyzer(onLuminance={lum=it}, onQrDetected={})
+        a.onAnalysisFrame(FakeFrame()); assertNotNull(lum)
     }
     @Test fun onYPlaneReportsLumaAndCopyYPlaneTightHonoursStrides() {
         var lum:Float?=null; val a=PhotoAnalyzer(onLuminance={lum=it},onQrDetected={})

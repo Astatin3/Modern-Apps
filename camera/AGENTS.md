@@ -18,6 +18,7 @@ _Install: ./install camera (dev by default)._
 - Photo-sphere capture: guide waypoints spaced from the active lens's measured FOV at 40% overlap (rows reach the poles), heading/pitch from the fused rotation-vector sensor (gyro dead reckoning, then accelerometer+magnetometer, as fallbacks), stitch seeded with the HAL focal length, and output rendered onto a full 360×180 equirect canvas whose GPano XMP describes that sphere (Google Photos renders it as a sphere)
 - Portrait mode with on-device segmentation (MediaPipe selfie + MODNet matting on a Vulkan compute runtime, `.maml` assets)
 - QR/barcode scanning (zxing) and optional GPS geotagging written into EXIF
+- Motion Photo: with the setting on, a plain PHOTO shutter records one fixed-length (1/3/5 s) silent MP4 through the video engine instead of taking a still — no JPEG, no trailer; the clip lands as `VID_<timestamp>.mp4` and ordinary galleries play it as a video
 **Architecture / data-flow:** Single-screen `ui/CameraScreen` + `platform/CameraViewModel` over per-mode `platform/` session objects on the `platform/camera2/` driver; `domain/` holds pure lens-selection logic, `platform/` capability queries; heavy work (stitch, night align, bokeh) goes through Rust JNI (`platform/StitchNative`) and lands in MediaStore via `data/MediaStoreSaver`. `onCreateBeforeContent` only honors the `ACTION_IMAGE_CAPTURE` capture-for-result intent; `Content()` sits behind a camera+mic permission gate.
 **Lens selection:** `platform/LensSelector.enumerateLenses` feeds `domain/LensDiscovery` with every top-level camera id plus each logical camera's `getPhysicalCameraIds()` sub-cameras (validated against their stream-configuration maps); the Camera2 preview always opens the facing's logical camera, so lens stops (sub-1x / tele included) are reached through the single continuous `ui/ZoomBar` row and pinch zoom, which apply the ratio to that session rather than opening a sub-camera id; live scrub/pinch moves go through `setZoomRatioLive` (no persistence, no lens sync), and only the committed final ratio (chip tap, scrub/pinch release, lens/Wear selection, via `setZoomRatio`) landing on a lens's nominal ratio syncs `selectedLens` to that lens (startup persistence + night-detection reset, via `syncSelectedLensToZoomStop`), while a ratio between stops leaves the selection alone.
 **Entry points + reading order:** `MainActivity.kt` → `Route.kt` (`Route.Camera`/`Settings`) → `ui/CameraScreen.kt` → `platform/CameraViewModel.kt` → `platform/CameraSessions.kt` → `platform/PanoramaEngine.kt` / `NightCaptureEngine.kt`.
@@ -60,8 +61,8 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - `.maml` model assets ship uncompressed (`noCompress`) — never compress them
 - Capture rotation is one decision in `domain/CaptureRotation.kt` (sensor orientation from characteristics + physical display rotation + facing), consumed by stills (`StillCapturePlanner`), analysis frames, and video/slo-mo/Motion-Photo muxer hints. The activity is portrait-locked, so the window display rotation is always 0 and must never orient captures: the physical quadrant comes from the `OrientationEventListener` (fed to sessions via `CameraViewModel.setCaptureDisplayRotationDegrees`); preview sizing/metering keep the window rotation. The live preview's *display* rotates in its view layer with that same physical quadrant (`ui/DeviceRotation.previewRotationForOrientation` + `previewCoverScale`, applied in `CameraPreviewSurface`), as do the ZoomBar numbers and the config-row icons — glyph/display rotation only, never a second capture rotation. Metadata convention: JPEG/JPEG_R keep sensor pixels + EXIF orientation (flip-carrying for mirrored raw front pixels), AVIF bakes rotation/mirror into pixels with EXIF Normal and no `irot`, MP4 carries only the muxer orientation hint, night/pano RGB outputs bake pixels upright. No DNG writer is wired (`DngMetadata` only assembles requirements)
 
-- Motion-Photo frames: `PhotoAnalyzer` copies a frame's planes on the analysis thread (bulk row reads, padded rows tolerated) and converts them to ARGB on `MotionFrameCopy`'s single worker, dropping a frame when one is already converting. Converting inline held the analysis thread for most of every frame slot, the drop gate then starved the stream, and the shot saved as a plain still with only a handful of clip frames. The saved clip's fps follows the frames' actual spacing, so a ring shorter than ~2 s produces a proportionally short clip even with a 3 s setting.
-- The Motion-Photo XMP (`PanoXmp.injectXmp`) goes **after** the camera's Exif APP1, never before it: AndroidX `ExifInterface.getAttribute(TAG_XMP)` reads the XMP segment that follows Exif, so an XMP inserted straight after SOI is invisible to readers (the gallery's probe then treats a valid motion photo as a still). A stale XMP segment is replaced, not duplicated.
+- Motion Photo is a timed video capture, not a still container: `MotionPhotoDuration` is the clip length, the press runs `CameraVideoRecording.startRecording(timedSeconds = …)` with audio off, and the engine's first streaming callback starts the auto-stop (`Camera2RecordingState.timedCaptureSeconds`/`timedCaptureStopJob`). `isRecording` stays false so the shutter keeps its photo look (no red stop/pause/timer); the shutter is held via `isCapturing` until finalize, and finalize saves through `saveVideoStaged` exactly like a normal video. The still-only gates (AVIF selection, 4:3 crop, warmth/shadows bake) do not apply — the selected still format and crop are not used for the clip.
+- The Motion-Photo XMP (`PanoXmp.injectXmp`) goes **after** the camera's Exif APP1, never before it: AndroidX `ExifInterface.getAttribute(TAG_XMP)` reads the XMP segment that follows Exif, so an XMP inserted straight after SOI is invisible to readers. A stale XMP segment is replaced, not duplicated.
 - Live QR/barcode scanning runs without ZXing `TRY_HARDER` (it scans every row of the 1D readers and costs about a full core at the 250 ms cadence) and excludes PDF417 (its detector alone was about a third of a core); QR, Aztec, DataMatrix and the retail 1D formats stay.
 
 ## Key files
@@ -72,14 +73,12 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/domain/LensModel.kt
 - dev/astatin3/ma/camera/domain/LensDiscovery.kt — offered-lens computation over pure `LensCandidate`s: every session-configurable camera the HAL exposes (top-level ids plus logical cameras' physical sub-cameras) is offered; a physical ultra-wide is never dropped for overlapping the logical zoom range; on logical-only devices the logical camera's zoom-ratio range synthesizes the ultra-wide (sub-1x) and telephoto (2x) stops no camera id exposes, anchored to the logical id (`PhysicalLens.synthesizedFromZoomRange`)
 - dev/astatin3/ma/camera/domain/LensSelectionLogic.kt
-- dev/astatin3/ma/camera/domain/ArgbToI420Converter.kt — bulk ARGB→YUV 4:2:0 for the Motion Photo clip
-- dev/astatin3/ma/camera/domain/MotionSaveQueue.kt — bound on Motion Photos still saving after the shutter
+- dev/astatin3/ma/camera/domain/ArgbToI420Converter.kt — bulk ARGB→YUV 4:2:0 for the AVIF hardware encoder
 - dev/astatin3/ma/camera/domain/StillCaptureModePolicy.kt — ZSL vs MINIMIZE_LATENCY choice
 - dev/astatin3/ma/camera/domain/CaptureRotation.kt — the one capture-rotation decision (sensor + physical display + facing) and EXIF convention
 - dev/astatin3/ma/camera/domain/AnalysisRotation.kt — analysis-frame rotation (same formula as CaptureRotation)
 - dev/astatin3/ma/camera/domain/PanoXmp.kt
 - dev/astatin3/ma/camera/domain/SphereWaypoints.kt — FOV-derived photo-sphere waypoint layout + fused-orientation yaw/pitch math
-- dev/astatin3/ma/camera/domain/MotionPhotoWriter.kt
 ### platform/ — capability queries
 - dev/astatin3/ma/camera/platform/CameraCapabilities.kt
 - dev/astatin3/ma/camera/platform/WearCameraSync.kt — phone conduit client node; mirrored state/thumbnail publish, op handling, preview streaming; wire protocol `com.vayunmathur.library.wearlink.camera.WearCameraProtocol` (WCF1 frames) in `:library:wearlink`; this module's `WearCameraProtocolTest` pins the golden JSON/frame bytes
@@ -131,8 +130,6 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/platform/PortraitBokeh.kt
 - dev/astatin3/ma/camera/platform/BokehAnalyzer.kt
 - dev/astatin3/ma/camera/platform/PhotoAnalyzer.kt
-- dev/astatin3/ma/camera/platform/MotionPhotoEncoder.kt
-- dev/astatin3/ma/camera/platform/MotionFrameCopy.kt
 - dev/astatin3/ma/camera/platform/VideoProcessor.kt
 - dev/astatin3/ma/camera/platform/CodecSupport.kt
 ### platform/camera2/ — Camera2 driver
