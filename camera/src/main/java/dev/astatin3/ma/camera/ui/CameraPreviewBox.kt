@@ -181,11 +181,6 @@ internal fun BoxWithConstraintsScope.CameraPreviewBox(
         viewModel = viewModel,
         previewModifier = previewModifier,
         screenshotFakePreview = screenshotFakePreview,
-        // Display-only preview rotation (physical orientation, same
-        // animated icon-rotation value the chrome uses): the live image
-        // turns with the device while the session/capture rotation is
-        // untouched (CaptureRotation still decides EXIF/muxer output).
-        previewRotation = animatedRotation,
     )
 
     CaptureFlashOverlay(viewModel.shutterFeedback, previewSize.clip(RoundedCornerShape(12.dp)))

@@ -13,11 +13,12 @@ import org.junit.runner.RunWith
 
 /**
  * Guards the rotation-in-place behaviour: the camera is portrait-locked, so
- * rotating the phone never rearranges the capture controls — only their icons
- * rotate (via [deviceRotationForOrientation]) and CameraX auto-rotation
- * orients the capture. Reverting any leg fails here: dropping the manifest
- * lock (as the lint sweep in d0ec660e4 did), remapping a quadrant, or
- * reintroducing a side-by-side layout switch on rotation.
+ * rotating the phone never rearranges the capture controls or the live
+ * preview — only the chrome icons rotate (via [deviceRotationForOrientation])
+ * while captures are oriented from the same physical quadrant
+ * (`domain.CaptureRotation`). Reverting any leg fails here: dropping the
+ * manifest lock, remapping a quadrant, or reintroducing a side-by-side layout
+ * switch on rotation.
  *
  * Host-side limits: Robolectric cannot physically rotate a device or measure
  * real window bounds, so actual on-device placement, the animated icon
@@ -62,33 +63,20 @@ class OrientationLayoutGuardTest {
     }
 
     @Test
-    fun previewDisplayRotationFollowsTheSamePhysicalQuadrant() {
-        // The live preview image rotates with the same OrientationEventListener
-        // quadrant as the icons (not the always-0 window rotation), and that
-        // quadrant is the exact inverse of CaptureRotation's physical display
-        // rotation, so preview and capture can never disagree about the holding
-        // and the display rotation is never applied twice to a capture.
+    fun iconQuadrantIsTheInverseOfCaptureDisplayRotation() {
+        // The icons follow the OrientationEventListener quadrant (not the
+        // always-0 window rotation), and that quadrant is the exact inverse of
+        // CaptureRotation's physical display rotation, so the capture never
+        // consumes the wrong quadrant and the preview stays fixed in the
+        // portrait window.
         for ((angle, icon) in listOf(0 to 0, 90 to 270, 180 to 180, 270 to 90)) {
-            assertEquals(icon, previewRotationForOrientation(angle), "preview rotation for angle $angle")
+            assertEquals(icon, deviceRotationForOrientation(angle), "icon rotation for angle $angle")
             assertEquals(
                 dev.astatin3.ma.camera.domain.CaptureRotation.displayRotationForOrientationAngle(angle),
                 dev.astatin3.ma.camera.domain.CaptureRotation.displayRotationDegrees(icon),
-                "capture display rotation must be the inverse of the preview/icon rotation at $angle",
+                "capture display rotation must be the inverse of the icon rotation at $angle",
             )
         }
-        assertNull(previewRotationForOrientation(-1))
-    }
-
-    @Test
-    fun previewCoverScaleKeepsRotatedPreviewCoveringItsBox() {
-        // Upright / upside-down in a portrait box: no scale needed at 180,
-        // and a quarter turn needs max(w/h, h/w) to keep covering.
-        assertEquals(1f, previewCoverScale(0f, 300f, 400f), 0.001f)
-        assertEquals(1f, previewCoverScale(180f, 300f, 400f), 0.001f)
-        assertEquals(400f / 300f, previewCoverScale(90f, 300f, 400f), 0.001f)
-        assertEquals(400f / 300f, previewCoverScale(270f, 300f, 400f), 0.001f)
-        assertEquals(1f, previewCoverScale(90f, 400f, 400f), 0.001f)
-        assertEquals(1f, previewCoverScale(45f, 0f, 400f), 0.001f)
     }
 
     @Test

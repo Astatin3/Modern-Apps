@@ -7,7 +7,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.platform.CameraViewModel
@@ -39,25 +38,9 @@ internal fun CameraPreviewSurface(
     viewModel: CameraViewModel,
     previewModifier: Modifier,
     screenshotFakePreview: (@Composable (Modifier) -> Unit)? = null,
-    // Display-only rotation of the live image (clockwise degrees, the
-    // animated physical-orientation value the chrome icons use). The
-    // session and its CaptureRotation decision are untouched, so stills/
-    // video never get this rotation double-applied.
-    previewRotation: Float = 0f,
 ) {
-    // Rotate the rendered preview in place, scaled to keep covering its
-    // box at quarter turns. Applied only to the surface below, never to
-    // the gesture layer or overlays the caller stacks over it.
-    val rotatedModifier = previewModifier.then(
-        Modifier.graphicsLayer {
-            rotationZ = previewRotation
-            val cover = previewCoverScale(previewRotation, size.width, size.height)
-            scaleX *= cover
-            scaleY *= cover
-        }
-    )
     if (screenshotFakePreview != null) {
-        screenshotFakePreview(rotatedModifier)
+        screenshotFakePreview(previewModifier)
         return
     }
     val useCamera2Preview = state.useCamera2Preview
@@ -71,7 +54,7 @@ internal fun CameraPreviewSurface(
     ) {
         // The recording engine owns the camera; the recording preview's
         // own TextureView surface is the engine's preview target.
-        Camera2RecordingPreview(viewModel = viewModel, modifier = rotatedModifier)
+        Camera2RecordingPreview(viewModel = viewModel, modifier = previewModifier)
         return
     }
 
@@ -86,7 +69,7 @@ internal fun CameraPreviewSurface(
             onControlChanged = { control ->
                 viewModel.registerCamera2SloMoControl(control)
             },
-            modifier = rotatedModifier,
+            modifier = previewModifier,
         )
     }
 
@@ -104,10 +87,10 @@ internal fun CameraPreviewSurface(
                     viewModel.registerCamera2ExtensionSession(session)
                 },
                 onError = { viewModel.onCamera2NightPreviewFailed(nightCamera2Id) },
-                modifier = rotatedModifier,
+                modifier = previewModifier,
             )
         } else {
-            Box(modifier = rotatedModifier.background(Color.Black))
+            Box(modifier = previewModifier.background(Color.Black))
         }
     }
     if (useCamera2Preview && !useCamera2NightPreview && !useCamera2SloMoPreview) {
@@ -135,12 +118,12 @@ internal fun CameraPreviewSurface(
             // effects — see Camera2AnalysisGlue.
             analysisConsumer = viewModel.camera2AnalysisConsumer(),
             onBindRequested = { viewModel.noteCamera2BindRequested() },
-            modifier = rotatedModifier,
+            modifier = previewModifier,
         )
     }
     if (!useCamera2Preview && !useCamera2NightPreview && !useCamera2SloMoPreview) {
         // Brief gap between a mode's teardown and the next session's first frame
         // (or a bind still retrying). A plain black fill, never an error surface.
-        Box(modifier = rotatedModifier.background(Color.Black))
+        Box(modifier = previewModifier.background(Color.Black))
     }
 }
