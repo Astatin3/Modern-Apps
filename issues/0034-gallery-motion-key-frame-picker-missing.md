@@ -2,7 +2,7 @@
 
 Status: fixed
 Area: gallery
-Commit: pending
+Commit: 657815bf8b
 
 ## Symptom
 
