@@ -1,8 +1,8 @@
 # 0029 — The QR/barcode analysis thread pegs a CPU core while the viewfinder is idle
 
-Status: open
+Status: fixed
 Area: camera
-Commit: —
+Commit: 039da4fda8
 
 ## Symptom
 
@@ -45,3 +45,27 @@ A thread dump at the same moment shows the thread inside ZXing:
 - Skip the decode when the luma is nearly identical to the last attempted frame (a small signature
   comparison), so a static scene costs almost nothing and a code entering the frame triggers a scan;
   and/or drop `ALSO_INVERTED` (stock cameras do not scan inverted barcodes) and raise the interval.
+
+## Fix
+
+The core peg was not one cost but two, both on the analysis thread, and the dump above caught only
+the scanner half:
+
+- `PhotoAnalyzer` converted every Motion-Photo frame (1.2 MP) to ARGB inline, with a per-pixel
+  `ByteBuffer.get` and a `duplicate()` per sample in `Yuv420ToArgb` — about a full core by itself.
+  `Yuv420ToArgb` now reads plane rows in bulk with integer BT.601 math, and `MotionFrameCopy` copies
+  planes on the analysis thread and converts them on one shared worker (dropping a frame while one is
+  in flight).
+- The scanner ran ZXing with `TRY_HARDER` (the 1D readers then scan every row) and live PDF417 (its
+  detector alone was about a third of a core at 4 Hz). `TRY_HARDER` is gone and PDF417 is no longer
+  scanned live; QR, Aztec, DataMatrix and the retail 1D formats stay, still at 250 ms.
+
+Measured on the same device/build path (`adb shell top -H`, viewfinder idle on a wall):
+
+| | before | after |
+|:--|--:|--:|
+| `Camera2Analysis` | 100% | 21% |
+| `MotionFrameCopy` | — | 25% (the conversion, off the delivery path) |
+
+The delivery path is no longer blocked, so the Motion-Photo ring fills at its 8 fps cadence instead
+of a few frames per shot (see 0031).
