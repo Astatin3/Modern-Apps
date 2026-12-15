@@ -58,9 +58,7 @@ data class SloMoEngineInput(
      *    for 4.5 s of wall time at 240->30, 1920x1080.
      * 7. Save-path glue + fallback. DONE: `handleCamera2SloMoFinalized`
      *    routes a finished file through `saveVideoStaged`; on failure it
-     *    discards the file, latches this bind one-shot
-     *    (`Camera2FallbackLatch`, mirroring preview's), and rebinds the
-     *    the CameraX HFR ladder. Callers pass
+     *    discards the file and surfaces the recording error. Callers pass
      *    [SloMoRecordingReadiness.recordingEngineReady].
      */
     val recordingEngineReady: Boolean = false,

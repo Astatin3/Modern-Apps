@@ -22,14 +22,12 @@ import dev.astatin3.ma.camera.platform.PhotoAnalyzer
 import dev.astatin3.ma.camera.platform.applyExposureCompensation
 import dev.astatin3.ma.camera.platform.applyImageCaptureFlashMode
 import dev.astatin3.ma.camera.platform.camera2.toBitmapFromPlanes
-import dev.astatin3.ma.camera.platform.clearCamera2Fallback
 import dev.astatin3.ma.camera.platform.clearCamera2NightFallback
 import dev.astatin3.ma.camera.platform.enableTorch
 import dev.astatin3.ma.camera.platform.onLuminance
 import dev.astatin3.ma.camera.platform.onSceneMotionSample
 import dev.astatin3.ma.camera.platform.onSessionBound
 import dev.astatin3.ma.camera.platform.refreshNightExtensionUsable
-import dev.astatin3.ma.camera.platform.runSessionBindWithRetry
 import dev.astatin3.ma.camera.platform.setAnalysisSink
 import dev.astatin3.ma.camera.platform.setCaptureDisplayRotationDegrees
 import dev.astatin3.ma.camera.platform.setQrResult
@@ -281,7 +279,7 @@ internal fun CameraScreenEffects(
     val zslCompatible by viewModel.zslCompatible.collectAsState()
     val zslKey = if (sessionKind == SessionKind.PHOTO) zslCompatible else null
     val bindSettings by viewModel.bindTimeSettings.collectAsState()
-    LaunchedEffect(cameraMode, lensFacing, selectedLens, sessionKind, useNightPreview, useCamera2Preview, useCamera2NightPreview, useCamera2SloMoPreview, zslKey, bindSettings, state.sessionBindRetry, lifecycleOwner) {
+    LaunchedEffect(cameraMode, lensFacing, selectedLens, sessionKind, useNightPreview, useCamera2Preview, useCamera2NightPreview, useCamera2SloMoPreview, zslKey, bindSettings, lifecycleOwner) {
         // Camera2 preview engine (Phase 2, PHOTO, no other outputs yet) owns a
         // camera via Camera2Session directly. SetupPhotoSession() would double-open
         // the same cameraId — Camera2 open fails ERROR_CAMERA_IN_USE. So keep full
@@ -292,12 +290,11 @@ internal fun CameraScreenEffects(
         // extension session) must not bind alongside it.
         if (useCamera2Preview || useCamera2NightPreview || useCamera2SloMoPreview) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.sessionBindFailedMutable.value = false
-                // Resume is a fresh bind attempt: clear the one-shot
-                // Camera2 fallback latch too, otherwise a bind that failed
-                // once keeps useCamera2Preview latched off forever and the
-                // user is parked on the manual-retry error across resumes.
-                viewModel.clearCamera2Fallback()
+                // Resume is a fresh bind attempt: clear the night-extension
+                // latch so a probe that failed once is retried, and tear the
+                // transient capture state down. The preview's own backoff
+                // ladder (in its composable) owns bind retries.
+                viewModel.clearCamera2NightFallback()
                 viewModel.teardownSession()
                 // Session-active flags the analyzer/UI effects key on;
                 // the Camera2 composables own the actual sessions.

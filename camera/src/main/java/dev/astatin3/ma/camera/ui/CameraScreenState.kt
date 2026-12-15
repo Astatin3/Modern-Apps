@@ -84,16 +84,10 @@ import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
     activeSettingState: MutableState<CameraSetting?>,
     maskBitmapState: MutableState<Bitmap?>,
     deviceRotationState: MutableIntState,
-    val sessionBindFailed: Boolean = false,
-    val sessionBindRetry: Int = 0,
-    /** Bind key latched after a Camera2 failure (bind error shows), or null. */
-    val camera2FallbackBindKey: String? = null,
     /** Phase 6: a Camera2 NIGHT extension session is live (strength hides). */
     val camera2NightSessionActive: Boolean = false,
     /** Bind key latched after a Camera2 extension preview failure, or null. */
     val camera2NightFallbackBindKey: String? = null,
-    /** Bind key latched after a Camera2 slo-mo failure, or null. */
-    val camera2SloMoFallbackBindKey: String? = null,
     /** True while a Camera2 recording engine owns the camera. */
     val camera2Recording: Boolean = false,
 ) {
@@ -120,20 +114,17 @@ import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
         nightModeActive && nightExtAvailable
 
     /**
-     * True when the Camera2 preview engine owns the viewfinder (gate on +
-     * PHOTO, no fallback latch for this bind, lens known). CameraX is not
-     * bound in this state; plain PHOTO stills are served by the Camera2
-     * session (see StillEnginePolicy for its exclusions).
+     * True when the Camera2 preview engine owns the viewfinder (PHOTO
+     * stills, analysis, night extension and recording all serve from the
+     * same Camera2 session; lens known). A failed bind retries with
+     * backoff rather than falling back to another engine.
      */
     val useCamera2Preview: Boolean
         get() {
             val cameraId = selectedLens?.logicalCameraId
             if (cameraId.isNullOrEmpty()) return false
-            val bindKey = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch
-                .bindKey(cameraId, cameraMode)
             return dev.astatin3.ma.camera.platform.camera2.PreviewEnginePolicy.usesCamera2(
                 cameraMode,
-                fallbackLatched = camera2FallbackBindKey == bindKey,
             )
         }
 
@@ -153,29 +144,24 @@ import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
             if (cameraMode != CameraMode.PHOTO || !nightModeActive) return false
             val cameraId = selectedLens?.logicalCameraId
             if (cameraId.isNullOrEmpty()) return false
-            val bindKey = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch
+            val bindKey = dev.astatin3.ma.camera.platform.camera2.Camera2BindKey
                 .bindKey(cameraId, cameraMode)
             return camera2NightFallbackBindKey != bindKey
         }
 
     /**
      * True when the Camera2 slo-mo preview owns the viewfinder. Requires
-     * SLOW_MO, the slo-mo gate, no latched fallback, and
-     * `SloMoRecordingReadiness.recordingEngineReady` — false until device
-     * verification (piece 6), so this is false today and the CameraX
-     * high-speed preview serves. The preview surface plumbing itself
-     * (piece 4) is ready behind this gate.
+     * SLOW_MO, a selected lens, and
+     * `SloMoRecordingReadiness.recordingEngineReady`; a failed bind
+     * retries with backoff in place.
      */
     val useCamera2SloMoPreview: Boolean
         get() {
             if (cameraMode != CameraMode.SLOW_MO) return false
             val cameraId = selectedLens?.logicalCameraId
             if (cameraId.isNullOrEmpty()) return false
-            val bindKey = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch
-                .bindKey(cameraId, cameraMode)
             return dev.astatin3.ma.camera.platform.camera2.SloMoPreviewPolicy.livePreviewSelected(
                 isSlowMoMode = true,
-                fallbackLatched = camera2SloMoFallbackBindKey == bindKey,
                 hasSelection = true,
                 recordingEngineReady =
                     dev.astatin3.ma.camera.platform.camera2.SloMoRecordingReadiness.recordingEngineReady,

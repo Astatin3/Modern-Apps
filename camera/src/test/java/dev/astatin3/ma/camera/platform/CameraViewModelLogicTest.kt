@@ -90,6 +90,5 @@ class CameraViewModelLogicTest {
 
     @Test fun darkEngagesBrightDisengages() { val v=vm(); repeat(4){v.onLuminance(10f)}; assertTrue(v.lowLightDetected.value); repeat(4){v.onLuminance(90f)}; assertFalse(v.lowLightDetected.value) }
     @Test fun teardownDoesNotResetNightOrManual() { val v=vm(); repeat(4){v.onLuminance(10f)}; v.setExposureTimeIndex(1); v.teardownSession(); assertTrue(v.lowLightDetected.value); assertEquals(1, v.exposureTimeIndex.value) }
-    @Test fun retryClearsBindFailure() { val v=vm(); v.sessionBindFailedMutable.value=true; v.retrySessionBind(); assertFalse(v.sessionBindFailed.value) }
 
 }

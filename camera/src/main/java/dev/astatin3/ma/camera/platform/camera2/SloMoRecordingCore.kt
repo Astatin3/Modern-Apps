@@ -156,29 +156,26 @@ class SharedRecordingCoreLifecycle(
  * Slo-mo preview-surface policy (piece 4). The Camera2 preview surface for
  * the high-speed mode exists (`Camera2SloMoPreview` + its
  * `PreviewSurfaceBridge`), so a surface *can* be supplied to the
- * constrained session. Live preview selection is a separate, stricter
- * decision: it additionally requires [recordingEngineReady], because
- * selecting Camera2 preview unbinds the CameraX high-speed session that
- * still owns recording. Until piece 6 verifies the recording, live slo-mo
- * preview therefore stays on CameraX even though the plumbing is in place.
+ * constrained session. Live preview selection additionally requires
+ * [recordingEngineReady], because selecting Camera2 preview unbinds the
+ * CameraX high-speed session that still owns recording. A failed bind is
+ * retried with backoff by the preview composable; it never latches a
+ * fallback.
  */
 object SloMoPreviewPolicy {
     fun canSupplyPreviewSurface(
         isSlowMoMode: Boolean,
-        fallbackLatched: Boolean,
         hasSelection: Boolean,
-    ): Boolean = isSlowMoMode && !fallbackLatched && hasSelection
+    ): Boolean = isSlowMoMode && hasSelection
 
     fun livePreviewSelected(
         isSlowMoMode: Boolean,
-        fallbackLatched: Boolean,
         hasSelection: Boolean,
         recordingEngineReady: Boolean,
     ): Boolean =
         recordingEngineReady &&
             canSupplyPreviewSurface(
                 isSlowMoMode,
-                fallbackLatched,
                 hasSelection,
             )
 }
@@ -271,22 +268,17 @@ enum class SloMoSaveAction {
     /** Route the staged file through the shared `saveVideoStaged` seam. */
     SAVE_STAGED,
 
-    /** Discard the file, latch this bind, and surface a retryable error. */
+    /** Discard the file and surface the recording error. */
     DISCARD_AND_ERROR,
-
-    /** Discard the file; the latch already fired for this bind, so do not rebind-loop. */
-    DISCARD_LATCHED,
 }
 
 object SloMoSavePathPolicy {
     fun actionFor(
         outcomeError: Boolean,
         outputReadable: Boolean,
-        fallbackAlreadyLatched: Boolean,
     ): SloMoSaveAction =
         when {
             !outcomeError && outputReadable -> SloMoSaveAction.SAVE_STAGED
-            fallbackAlreadyLatched -> SloMoSaveAction.DISCARD_LATCHED
             else -> SloMoSaveAction.DISCARD_AND_ERROR
         }
 }
@@ -325,7 +317,7 @@ object SloMoRecordingReadiness {
      */
     const val TIMESTAMP_VERIFICATION_READY: Boolean = true
 
-    /** 7. Save-path glue (engine + session together, staged save, CameraX fallback latch). */
+    /** 7. Save-path glue (engine + session together, staged save, recording error). */
     const val SAVE_PATH_GLUE_READY: Boolean = true
 
     /** True only when every piece above is ready; feeds SloMoEngineInput.recordingEngineReady. */

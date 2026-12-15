@@ -1,65 +1,15 @@
 package dev.astatin3.ma.camera.platform
 
 import com.vayunmathur.library.log.Log
+import dev.astatin3.ma.camera.platform.camera2.Camera2BindKey
 
 /**
- * Camera2 bind-failure handling for [CameraViewModel]. Camera2 is the
- * only engine: a failure latches one-shot for its bind key and surfaces
- * the bind-failed error UI with a manual retry (which clears the
- * latch), instead of switching engines.
+ * Camera2 failure handling for [CameraViewModel]. Camera2 is the only
+ * preview engine, so a preview bind failure never latches a fallback: the
+ * preview composables retry on a backoff ladder until they bind. The one
+ * exception is the NIGHT extension probe, whose latch selects the regular
+ * preview engine instead of the extension.
  */
-
-/**
- * Records a Camera2 preview configure/bind failure. First failure for
- * this bind key latches (returns true) and the UI shows the retryable
- * bind error; repeat failures for the same key are ignored.
- */
-fun CameraViewModel.onCamera2PreviewFailed(cameraId: String): Boolean {
-    // Key on the CURRENT selected lens, not the (possibly stale) id the
-    // failing composable captured: the startup seed is reconciled to
-    // the enumerated lens in the background, and the UI builds its key
-    // from the current selection — the latch must agree or it never
-    // reads as latched.
-    val keyId = selectedLensMutable.value?.logicalCameraId
-        ?.takeIf { it.isNotEmpty() } ?: cameraId
-    val key = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch
-        .bindKey(keyId, cameraModeMutable.value)
-    if (!camera2FallbackLatch.recordFailure(key)) return false
-    camera2FallbackBindKeyMutable.value = key
-    sessionBindFailedMutable.value = true
-    Log.status("Camera2Preview", "Camera2 bind failed for $key; showing retryable bind error")
-    return true
-}
-
-/** Clears the fallback latch (manual retry / new bind). */
-fun CameraViewModel.clearCamera2Fallback() {
-    camera2FallbackLatch.reset()
-    camera2FallbackBindKeyMutable.value = null
-}
-
-/**
- * Records a Camera2 slo-mo preview/recording failure. First failure for
- * this bind key latches (returns true) and surfaces the retryable bind
- * error; repeat failures for the same key are ignored so a failing
- * device cannot loop.
- */
-fun CameraViewModel.onCamera2SloMoFailed(cameraId: String): Boolean {
-    val keyId = selectedLensMutable.value?.logicalCameraId
-        ?.takeIf { it.isNotEmpty() } ?: cameraId
-    val key = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch
-        .bindKey(keyId, cameraModeMutable.value)
-    if (!camera2SloMoFallbackLatch.recordFailure(key)) return false
-    camera2SloMoFallbackBindKeyMutable.value = key
-    sessionBindFailedMutable.value = true
-    Log.status("SloMo", "Camera2 slo-mo failed for $key; showing retryable bind error")
-    return true
-}
-
-/** Clears the slo-mo latch (manual retry / new bind). */
-fun CameraViewModel.clearCamera2SloMoFallback() {
-    camera2SloMoFallbackLatch.reset()
-    camera2SloMoFallbackBindKeyMutable.value = null
-}
 
 /** Registers the live slo-mo high-speed session (null when it leaves composition). */
 internal fun CameraViewModel.registerCamera2HighSpeedSession(
@@ -78,17 +28,20 @@ internal fun CameraViewModel.registerCamera2HighSpeedSession(
  */
 fun CameraViewModel.onCamera2NightPreviewFailed(cameraId: String) {
     // Key on the CURRENT selected lens, not the (possibly stale) id the
-    // failing composable captured — same contract as onCamera2PreviewFailed.
+    // failing composable captured: the startup seed is reconciled to the
+    // enumerated lens in the background and the UI builds its key from the
+    // current selection, so the latch must agree or it never reads as
+    // latched.
     val keyId = selectedLensMutable.value?.logicalCameraId
         ?.takeIf { it.isNotEmpty() } ?: cameraId
-    val key = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch
+    val key = Camera2BindKey
         .bindKey(keyId, cameraModeMutable.value)
     if (camera2NightFallbackBindKeyMutable.value == key) return
     camera2NightFallbackBindKeyMutable.value = key
     Log.status("Camera2Night", "Camera2 extension preview failed for $key; regular preview serves this session")
 }
 
-/** Clears the Camera2 night latch (new lens/mode or manual retry). */
+/** Clears the Camera2 night latch (new lens/mode). */
 fun CameraViewModel.clearCamera2NightFallback() {
     camera2NightFallbackBindKeyMutable.value = null
 }

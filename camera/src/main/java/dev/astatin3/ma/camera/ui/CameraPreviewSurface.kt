@@ -5,39 +5,32 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
 import com.vayunmathur.library.log.Log
-import com.vayunmathur.library.ui.ErrorState
-import dev.astatin3.ma.camera.R
 import dev.astatin3.ma.camera.platform.CameraViewModel
 import dev.astatin3.ma.camera.platform.camera2AnalysisConsumer
 import dev.astatin3.ma.camera.platform.noteCamera2BindRequested
 import dev.astatin3.ma.camera.platform.onCamera2NightPreviewFailed
-import dev.astatin3.ma.camera.platform.onCamera2PreviewFailed
-import dev.astatin3.ma.camera.platform.onCamera2SloMoFailed
 import dev.astatin3.ma.camera.platform.onViewfinderZoomRatio
 import dev.astatin3.ma.camera.platform.registerCamera2ExtensionSession
 import dev.astatin3.ma.camera.platform.registerCamera2HighSpeedSession
 import dev.astatin3.ma.camera.platform.registerCamera2Session
 import dev.astatin3.ma.camera.platform.registerCamera2SloMoControl
-import dev.astatin3.ma.camera.platform.retrySessionBind
-import com.vayunmathur.library.ui.R as UiR
 
 /**
- * The viewfinder surface itself: the gated Camera2 preview when the
- * Camera2 engine serves, otherwise the CameraX viewfinder (or the
- * bind-failed / black fallback box). Extracted verbatim from
+ * The viewfinder surface itself: the Camera2 preview (regular, NIGHT
+ * extension, or slo-mo) behind its policy gate, otherwise a plain black
+ * fill while the next bind settles. There is no bind-failure error surface:
+ * a failed bind retries with backoff behind the black fill. Extracted from
  * [CameraPreviewBox]; overlays, effects and gestures stay with the caller.
  *
  * [screenshotFakePreview] is the screenshot/preview fake-provider seam: when
- * non-null it is drawn instead of every live surface and no Camera2/CameraX
- * session is touched. It defaults to null and no production caller passes it
- * — only `src/screenshotTest` fixtures (and Studio previews) may supply a
+ * non-null it is drawn instead of every live surface and no Camera2 session
+ * is touched. It defaults to null and no production caller passes it —
+ * only `src/screenshotTest` fixtures (and Studio previews) may supply a
  * deterministic fake scene, so a fake frame can never appear on device.
  */
 @Composable
@@ -83,25 +76,18 @@ internal fun CameraPreviewSurface(
     }
 
     if (useCamera2SloMoPreview) {
-        // Camera2 slo-mo preview (piece 4): behind the slo-mo gate and
-        // SloMoRecordingReadiness — not composed live until piece 6.
-        val sloMoCamera2Id = state.selectedLens?.logicalCameraId.orEmpty()
-        if (sloMoCamera2Id.isNotEmpty()) {
-            Camera2SloMoPreview(
-                cameraId = sloMoCamera2Id,
-                lensFacing = state.selectedLens?.facing,
-                onSessionChanged = { session ->
-                    viewModel.registerCamera2HighSpeedSession(session)
-                },
-                onControlChanged = { control ->
-                    viewModel.registerCamera2SloMoControl(control)
-                },
-                onError = { viewModel.onCamera2SloMoFailed(sloMoCamera2Id) },
-                modifier = rotatedModifier,
-            )
-        } else {
-            Box(modifier = rotatedModifier.background(Color.Black))
-        }
+        // Camera2 slo-mo preview: a failed bind retries behind the black
+        // fill; it never surfaces an error screen.
+        Camera2SloMoPreview(
+            lensFacing = state.selectedLens?.facing,
+            onSessionChanged = { session ->
+                viewModel.registerCamera2HighSpeedSession(session)
+            },
+            onControlChanged = { control ->
+                viewModel.registerCamera2SloMoControl(control)
+            },
+            modifier = rotatedModifier,
+        )
     }
 
     if (useCamera2NightPreview) {
@@ -125,57 +111,36 @@ internal fun CameraPreviewSurface(
         }
     }
     if (useCamera2Preview && !useCamera2NightPreview && !useCamera2SloMoPreview) {
-        // Camera2 preview behind gate (CameraScreenState.useCamera2Preview, PHOTO only).
-        // TextureView-backed, same overlay tree / RenderEffects below.
-        // Guard: never compose with empty cameraId — fall back to CameraX black/error branch below.
-        val camera2Id = state.selectedLens?.logicalCameraId.orEmpty()
-        if (camera2Id.isNotEmpty()) {
-            Camera2Preview(
-                cameraId = camera2Id,
-                lensFacing = state.selectedLens?.facing,
-                zoomRatio = state.zoomRatio,
-                torchOn = state.torchEnabled,
-                exposureCompEv = state.exposureComp,
-                flashSetting = when (state.flashMode) {
-                    dev.astatin3.ma.camera.platform.FlashMode.ON ->
-                        dev.astatin3.ma.camera.domain.FlashSetting.ON
-                    dev.astatin3.ma.camera.platform.FlashMode.AUTO ->
-                        dev.astatin3.ma.camera.domain.FlashSetting.AUTO
-                    dev.astatin3.ma.camera.platform.FlashMode.OFF ->
-                        dev.astatin3.ma.camera.domain.FlashSetting.OFF
-                },
-                onSessionChanged = { session ->
-                    viewModel.registerCamera2Session(session)
-                },
-                // Analysis wiring: the stable dispatching consumer;
-                // the per-mode sink behind it (luma/QR/motion, bokeh,
-                // panorama, video motion) is installed by the screen
-                // effects — see Camera2AnalysisGlue.
-                analysisConsumer = viewModel.camera2AnalysisConsumer(),
-                onError = { viewModel.onCamera2PreviewFailed(camera2Id) },
-                onBindRequested = { viewModel.noteCamera2BindRequested() },
-                modifier = rotatedModifier,
-            )
-        } else {
-            Box(modifier = rotatedModifier.background(Color.Black))
-        }
+        // Camera2 preview: TextureView-backed, same overlay tree /
+        // RenderEffects below. The gate guarantees a resolved lens id.
+        Camera2Preview(
+            lensFacing = state.selectedLens?.facing,
+            zoomRatio = state.zoomRatio,
+            torchOn = state.torchEnabled,
+            exposureCompEv = state.exposureComp,
+            flashSetting = when (state.flashMode) {
+                dev.astatin3.ma.camera.platform.FlashMode.ON ->
+                    dev.astatin3.ma.camera.domain.FlashSetting.ON
+                dev.astatin3.ma.camera.platform.FlashMode.AUTO ->
+                    dev.astatin3.ma.camera.domain.FlashSetting.AUTO
+                dev.astatin3.ma.camera.platform.FlashMode.OFF ->
+                    dev.astatin3.ma.camera.domain.FlashSetting.OFF
+            },
+            onSessionChanged = { session ->
+                viewModel.registerCamera2Session(session)
+            },
+            // Analysis wiring: the stable dispatching consumer;
+            // the per-mode sink behind it (luma/QR/motion, bokeh,
+            // panorama, video motion) is installed by the screen
+            // effects — see Camera2AnalysisGlue.
+            analysisConsumer = viewModel.camera2AnalysisConsumer(),
+            onBindRequested = { viewModel.noteCamera2BindRequested() },
+            modifier = rotatedModifier,
+        )
     }
     if (!useCamera2Preview && !useCamera2NightPreview && !useCamera2SloMoPreview) {
-        if (state.sessionBindFailed) {
-            // Bind exhausted its retries: a visible, retryable error instead
-            // of parking on a black preview until the next mode/lens change.
-            Box(modifier = rotatedModifier.background(Color.Black), contentAlignment = Alignment.Center) {
-                ErrorState(
-                    title = stringResource(R.string.camera_bind_failed_title),
-                    message = stringResource(R.string.camera_bind_failed_message),
-                    retryLabel = stringResource(UiR.string.retry),
-                    onRetry = { viewModel.retrySessionBind() },
-                )
-            }
-        } else {
-            // Brief gap between a mode's teardown and the next session's first frame.
-            // Show a plain black fill (no debug text) so the switch reads as instant.
-            Box(modifier = rotatedModifier.background(Color.Black))
-        }
+        // Brief gap between a mode's teardown and the next session's first frame
+        // (or a bind still retrying). A plain black fill, never an error surface.
+        Box(modifier = rotatedModifier.background(Color.Black))
     }
 }

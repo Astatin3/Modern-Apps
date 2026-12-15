@@ -72,64 +72,58 @@ class SloMoRecordingCoreTest {
     @Test fun sloMoPreviewSurfaceAndLiveSelectionContracts() {
         assertTrue(
             SloMoPreviewPolicy.canSupplyPreviewSurface(
-                isSlowMoMode = true, fallbackLatched = false, hasSelection = true,
+                isSlowMoMode = true, hasSelection = true,
             ),
         )
         assertFalse(
             SloMoPreviewPolicy.canSupplyPreviewSurface(
-                isSlowMoMode = true, fallbackLatched = true, hasSelection = true,
+                isSlowMoMode = false, hasSelection = true,
             ),
         )
         assertFalse(
             SloMoPreviewPolicy.canSupplyPreviewSurface(
-                isSlowMoMode = false, fallbackLatched = false, hasSelection = true,
-            ),
-        )
-        assertFalse(
-            SloMoPreviewPolicy.canSupplyPreviewSurface(
-                isSlowMoMode = true, fallbackLatched = false, hasSelection = false,
+                isSlowMoMode = true, hasSelection = false,
             ),
         )
         // Live selection additionally requires a ready recording engine;
         // readiness is device-proven, so the live flag now selects it.
         assertTrue(
             SloMoPreviewPolicy.livePreviewSelected(
-                isSlowMoMode = true, fallbackLatched = false, hasSelection = true,
+                isSlowMoMode = true, hasSelection = true,
                 recordingEngineReady = SloMoRecordingReadiness.recordingEngineReady,
             ),
         )
         assertFalse(
             SloMoPreviewPolicy.livePreviewSelected(
-                isSlowMoMode = true, fallbackLatched = false, hasSelection = true,
+                isSlowMoMode = true, hasSelection = true,
                 recordingEngineReady = false,
             ),
         )
     }
 
-    @Test fun savePathPolicyRoutesSuccessAndLatchesFailureOnce() {
+    @Test fun savePathPolicyRoutesSuccessAndDiscardsFailure() {
         assertEquals(
             SloMoSaveAction.SAVE_STAGED,
             SloMoSavePathPolicy.actionFor(
-                outcomeError = false, outputReadable = true, fallbackAlreadyLatched = false,
+                outcomeError = false, outputReadable = true,
             ),
         )
         assertEquals(
             SloMoSaveAction.DISCARD_AND_ERROR,
             SloMoSavePathPolicy.actionFor(
-                outcomeError = true, outputReadable = true, fallbackAlreadyLatched = false,
+                outcomeError = true, outputReadable = true,
             ),
         )
         assertEquals(
             SloMoSaveAction.DISCARD_AND_ERROR,
             SloMoSavePathPolicy.actionFor(
-                outcomeError = false, outputReadable = false, fallbackAlreadyLatched = false,
+                outcomeError = false, outputReadable = false,
             ),
         )
-        // Already latched for this bind: discard without a rebind loop.
         assertEquals(
-            SloMoSaveAction.DISCARD_LATCHED,
+            SloMoSaveAction.DISCARD_AND_ERROR,
             SloMoSavePathPolicy.actionFor(
-                outcomeError = true, outputReadable = false, fallbackAlreadyLatched = true,
+                outcomeError = true, outputReadable = false,
             ),
         )
     }

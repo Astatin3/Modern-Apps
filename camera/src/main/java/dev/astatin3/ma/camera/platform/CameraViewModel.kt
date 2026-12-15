@@ -105,21 +105,6 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
 
     // Startup bind-request breadcrumb lives in CameraViewModelStartup.kt as an extension.
 
-    // Camera2 gate setters/fallback live in CameraViewModelCamera2Gates.kt as extensions.
-
-    /** One-shot latch for a failed Camera2 bind attempt (surfaces the retryable bind error). */
-    internal val camera2FallbackLatch =
-        dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch()
-    internal val camera2FallbackBindKeyMutable = MutableStateFlow<String?>(null)
-    val camera2FallbackBindKey = camera2FallbackBindKeyMutable.asStateFlow()
-
-
-    /** One-shot latch for a failed Camera2 slo-mo attempt (surfaces the retryable bind error). */
-    internal val camera2SloMoFallbackLatch =
-        dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch()
-    internal val camera2SloMoFallbackBindKeyMutable = MutableStateFlow<String?>(null)
-    val camera2SloMoFallbackBindKey = camera2SloMoFallbackBindKeyMutable.asStateFlow()
-
     /** Live Camera2 high-speed session while the gated slo-mo preview is composed; null otherwise. */
     internal var activeCamera2HighSpeedSession:
         dev.astatin3.ma.camera.platform.camera2.Camera2HighSpeedSession? = null
@@ -495,18 +480,6 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     // Guards panorama stitching so a second stop request can't start a concurrent stitch.
     // Written from CameraVideoRecording.kt's finishPanoramaSweep() extension.
     @Volatile internal var isFinishingPano = false
-
-    // Session bind exhausted its bounded retries: the preview has no surface,
-    // so the UI shows an error with a manual retry instead of a black frame.
-    // Cleared when a bind succeeds, a bind (re)starts, or a key change
-    // supersedes the failed bind.
-    internal val sessionBindFailedMutable = MutableStateFlow(false)
-    val sessionBindFailed = sessionBindFailedMutable.asStateFlow()
-
-    // Monotonic manual-retry counter: bumping it is a session-effect key, so
-    // a tap re-runs the bind (cancelling the parked failed effect first).
-    internal val sessionBindRetryMutable = MutableStateFlow(0)
-    val sessionBindRetry = sessionBindRetryMutable.asStateFlow()
 
     // Monotonic count of teardownSession() calls. The UI session effect owns binding; a
     // capture-time rebind (captureNightPhotoExtension) snapshots this so its finally-restore

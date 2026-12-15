@@ -3,44 +3,41 @@ package dev.astatin3.ma.camera.platform
 import com.vayunmathur.library.log.Log
 import kotlinx.coroutines.delay
 
-/** Bounded bind retries after the first attempt (3 attempts in total). */
-internal const val SESSION_BIND_MAX_RETRIES = 2
+/** First pause of the session-bind backoff ladder. */
+internal const val SESSION_BIND_RETRY_INITIAL_DELAY_MS = 300L
 
-/** Pause between bind retries: long enough for a transient HAL teardown to settle. */
-internal const val SESSION_BIND_RETRY_DELAY_MS = 300L
+/** Ceiling of the session-bind backoff ladder. */
+internal const val SESSION_BIND_RETRY_MAX_DELAY_MS = 2_000L
+
+/** Next rung of the backoff ladder: double the pause, capped at [maxDelayMs]. */
+internal fun nextSessionBindRetryDelay(
+    currentMs: Long,
+    maxDelayMs: Long = SESSION_BIND_RETRY_MAX_DELAY_MS,
+): Long = (currentMs * 2).coerceAtMost(maxDelayMs)
 
 /**
- * Runs [bind] until it succeeds or [maxRetries] retries are exhausted, waiting
- * [retryDelayMs] (via [delayFn]) between attempts. Cancellation is never
- * swallowed: a [kotlinx.coroutines.CancellationException] from [bind] or
- * [delayFn] propagates, so a session-effect key change (mode/lens/lifecycle)
- * supersedes an in-progress retry ladder immediately.
+ * Retries [bind] on an unbounded backoff ladder (300 ms, 600 ms, 1200 ms,
+ * then every 2 s) until it succeeds. The pause comes before each attempt, so
+ * a caller that already tried once keeps the ladder's first rung. There is no
+ * attempt cap: the viewfinder keeps retrying for as long as its owner lives.
+ *
+ * Cancellation is never swallowed: a
+ * [kotlinx.coroutines.CancellationException] from [bind] or [delayFn]
+ * propagates, so a session-key change (mode/lens/lifecycle/settings rebind)
+ * or the screen's disposal cancels an in-flight ladder immediately.
  */
-internal suspend fun runSessionBindWithRetry(
-    maxRetries: Int = SESSION_BIND_MAX_RETRIES,
-    retryDelayMs: Long = SESSION_BIND_RETRY_DELAY_MS,
+internal suspend fun runSessionBindWithBackoff(
+    initialDelayMs: Long = SESSION_BIND_RETRY_INITIAL_DELAY_MS,
+    maxDelayMs: Long = SESSION_BIND_RETRY_MAX_DELAY_MS,
     delayFn: suspend (Long) -> Unit = { delay(it) },
     bind: suspend () -> Boolean,
-): Boolean {
-    var retriesLeft = maxRetries
+) {
+    var delayMs = initialDelayMs
     while (true) {
-        if (bind()) return true
-        if (retriesLeft <= 0) return false
-        retriesLeft--
-        delayFn(retryDelayMs)
+        delayFn(delayMs)
+        if (bind()) return
+        delayMs = nextSessionBindRetryDelay(delayMs, maxDelayMs)
     }
-}
-
-/**
- * Manual retry after a bind exhausted its retries: clears the failure so the
- * preview placeholder returns, then bumps the retry counter the session
- * effect is keyed on, which cancels the parked effect and rebinds.
- */
-fun CameraViewModel.retrySessionBind() {
-    sessionBindFailedMutable.value = false
-    // A manual retry is a fresh bind attempt: Camera2 may be tried once again.
-    clearCamera2Fallback()
-    sessionBindRetryMutable.value += 1
 }
 
 /**

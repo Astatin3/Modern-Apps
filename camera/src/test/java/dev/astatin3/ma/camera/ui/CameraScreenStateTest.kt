@@ -24,9 +24,7 @@ class CameraScreenStateTest {
         nightExtAvailable: Boolean = false,
         selectedLens: dev.astatin3.ma.camera.domain.PhysicalLens? = null,
         extensionStrength: Int? = null,
-        camera2FallbackBindKey: String? = null,
         camera2NightFallbackBindKey: String? = null,
-        camera2SloMoFallbackBindKey: String? = null,
     ) = CameraScreenState(
         cameraMode = mode,
         lensFacing = lensFacing,
@@ -84,9 +82,7 @@ class CameraScreenStateTest {
         activeSettingState = mutableStateOf(null),
         maskBitmapState = mutableStateOf(null),
         deviceRotationState = mutableIntStateOf(0),
-        camera2FallbackBindKey = camera2FallbackBindKey,
         camera2NightFallbackBindKey = camera2NightFallbackBindKey,
-        camera2SloMoFallbackBindKey = camera2SloMoFallbackBindKey,
     )
 
     private fun lens(id: String = "0") = dev.astatin3.ma.camera.domain.PhysicalLens(
@@ -133,29 +129,23 @@ class CameraScreenStateTest {
         assertFalse(state(nightModeActive = false, selectedLens = lens()).useCamera2NightPreview)
         assertFalse(state(nightModeActive = true, selectedLens = null).useCamera2NightPreview)
         assertFalse(state(CameraMode.PORTRAIT, nightModeActive = true, selectedLens = lens()).useCamera2NightPreview)
-        // Latched failure for this bind (cameraId:mode) suppresses retry.
-        val key = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch.bindKey("0", CameraMode.PHOTO)
+        // Latched night-extension failure for this bind (cameraId:mode)
+        // suppresses the extension; the regular preview serves.
+        val key = dev.astatin3.ma.camera.platform.camera2.Camera2BindKey.bindKey("0", CameraMode.PHOTO)
         assertFalse(state(nightModeActive = true, selectedLens = lens(), camera2NightFallbackBindKey = key).useCamera2NightPreview)
     }
 
-    @Test fun camera2PreviewCoversAllModesWhenLensKnownAndUnlatched() {
+    @Test fun camera2PreviewCoversAllModesWhenLensKnown() {
         for (mode in CameraMode.entries) {
             assertTrue(state(mode, selectedLens = lens()).useCamera2Preview, "$mode")
         }
         assertFalse(state(selectedLens = null).useCamera2Preview)
-        val key = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch.bindKey("0", CameraMode.PHOTO)
-        assertFalse(state(selectedLens = lens(), camera2FallbackBindKey = key).useCamera2Preview)
-        // A latch for a different bind does not block this one.
-        val other = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch.bindKey("9", CameraMode.PHOTO)
-        assertTrue(state(selectedLens = lens(), camera2FallbackBindKey = other).useCamera2Preview)
     }
 
-    @Test fun camera2SloMoPreviewSelectedWhenReadyAndUnlatched() {
+    @Test fun camera2SloMoPreviewSelectedWhenReadyAndLensKnown() {
         assertTrue(state(CameraMode.SLOW_MO, selectedLens = lens()).useCamera2SloMoPreview)
         assertFalse(state(CameraMode.PHOTO, selectedLens = lens()).useCamera2SloMoPreview)
         assertFalse(state(CameraMode.SLOW_MO, selectedLens = null).useCamera2SloMoPreview)
-        val key = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch.bindKey("0", CameraMode.SLOW_MO)
-        assertFalse(state(CameraMode.SLOW_MO, selectedLens = lens(), camera2SloMoFallbackBindKey = key).useCamera2SloMoPreview)
     }
 
     @Test fun visibleExtensionStrengthFollowsCamera2Extension() {

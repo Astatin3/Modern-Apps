@@ -4,7 +4,6 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import dev.astatin3.ma.camera.domain.LensFacing
-import dev.astatin3.ma.camera.platform.CameraMode
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -91,38 +90,6 @@ class Camera2IdMappingTest {
         assertFalse(gate.report("configure failed"))
         assertFalse(gate.report("open failed"))
         assertEquals(listOf("init failed"), received)
-    }
-
-    @Test fun initFailureLatchesBindAndBlocksCamera2ForThatBind() {
-        // Composition/init failure path: the holder reports its pending
-        // init error through the one-shot gate into the fallback latch.
-        val latch = Camera2FallbackLatch()
-        val bindKey = Camera2FallbackLatch.bindKey("1", CameraMode.PHOTO)
-        var sinkCalls = 0
-        val gate = OnceErrorReporter {
-            sinkCalls++
-            latch.recordFailure(bindKey)
-        }
-        // Repeated reports (listener re-entry / recomposition) signal once.
-        repeat(60) { gate.report("getCameraCharacteristics: unknown device 1") }
-        assertEquals(1, sinkCalls)
-        assertTrue(latch.isLatched(bindKey))
-        assertFalse(
-            PreviewEnginePolicy.usesCamera2(
-                CameraMode.PHOTO,
-                fallbackLatched = latch.isLatched(bindKey),
-            ),
-            "latched init failure must block this bind until retry",
-        )
-        // A different bind (other lens) is a fresh attempt.
-        val otherKey = Camera2FallbackLatch.bindKey("5", CameraMode.PHOTO)
-        assertFalse(latch.isLatched(otherKey))
-        assertTrue(
-            PreviewEnginePolicy.usesCamera2(
-                CameraMode.PHOTO,
-                fallbackLatched = latch.isLatched(otherKey),
-            ),
-        )
     }
 }
 

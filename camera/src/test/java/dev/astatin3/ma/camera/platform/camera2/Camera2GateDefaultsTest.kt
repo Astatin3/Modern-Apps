@@ -6,12 +6,9 @@ import dev.astatin3.ma.camera.domain.LensFacing
 import dev.astatin3.ma.camera.platform.CameraMode
 import dev.astatin3.ma.camera.platform.CameraViewModel
 import dev.astatin3.ma.camera.platform.STARTUP_UNRESOLVED_LENS_ID
-import dev.astatin3.ma.camera.platform.clearCamera2Fallback
 import dev.astatin3.ma.camera.platform.clearCamera2NightFallback
 import dev.astatin3.ma.camera.platform.onCamera2NightPreviewFailed
-import dev.astatin3.ma.camera.platform.onCamera2PreviewFailed
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
@@ -20,8 +17,9 @@ import org.junit.runner.RunWith
 /**
  * Camera2-only contract: there is no engine off switch anywhere. Policies
  * answer Camera2 for every supported condition, unsupported conditions
- * yield UNSUPPORTED / a dedicated route with a reason, and a failed bind
- * latches one-shot for its bind key until a manual retry clears it.
+ * yield UNSUPPORTED / a dedicated route with a reason, and the night
+ * extension's one-shot latch selects the regular preview engine for that
+ * bind.
  */
 @RunWith(AndroidJUnit4::class)
 class Camera2GateDefaultsTest {
@@ -33,7 +31,6 @@ class Camera2GateDefaultsTest {
         for (mode in CameraMode.entries) {
             assertTrue(PreviewEnginePolicy.usesCamera2(mode), "$mode")
             assertNull(PreviewEnginePolicy.exclusionReason(mode), "$mode")
-            assertFalse(PreviewEnginePolicy.usesCamera2(mode, fallbackLatched = true), "$mode")
         }
     }
 
@@ -75,39 +72,18 @@ class Camera2GateDefaultsTest {
         )
     }
 
-    @Test fun viewModelFallbackLatchIsOneShotPerBind() {
-        val v = vm()
-        // Seeded contract: before background reconciliation the current
-        // selection is the startup-unresolved placeholder, so the latch
-        // keys on it. The latch follows the current selection throughout.
-        assertEquals(STARTUP_UNRESOLVED_LENS_ID, v.selectedLens.value?.logicalCameraId)
-        assertTrue(v.onCamera2PreviewFailed("0"), "first failure latches the bind error")
-        assertEquals(
-            Camera2FallbackLatch.bindKey(STARTUP_UNRESOLVED_LENS_ID, CameraMode.PHOTO),
-            v.camera2FallbackBindKey.value,
-        )
-        assertFalse(v.onCamera2PreviewFailed("0"), "repeat failure must not re-trigger")
-        v.clearCamera2Fallback()
-        assertEquals(null, v.camera2FallbackBindKey.value)
-        assertTrue(v.onCamera2PreviewFailed("0"), "cleared latch is a fresh bind attempt")
-        assertEquals(
-            Camera2FallbackLatch.bindKey(STARTUP_UNRESOLVED_LENS_ID, CameraMode.PHOTO),
-            v.camera2FallbackBindKey.value,
-        )
-    }
-
     @Test fun viewModelNightFallbackLatchFollowsCurrentSelection() {
         val v = vm()
-        // Same seeded contract as the preview latch: the night latch keys
-        // on the current (startup-unresolved) selection, not the stale id.
+        // The night latch keys on the current (startup-unresolved)
+        // selection, not the stale id the failing composable captured.
         v.onCamera2NightPreviewFailed("0")
         assertEquals(
-            Camera2FallbackLatch.bindKey(STARTUP_UNRESOLVED_LENS_ID, CameraMode.PHOTO),
+            Camera2BindKey.bindKey(STARTUP_UNRESOLVED_LENS_ID, CameraMode.PHOTO),
             v.camera2NightFallbackBindKey.value,
         )
         v.onCamera2NightPreviewFailed("0")
         assertEquals(
-            Camera2FallbackLatch.bindKey(STARTUP_UNRESOLVED_LENS_ID, CameraMode.PHOTO),
+            Camera2BindKey.bindKey(STARTUP_UNRESOLVED_LENS_ID, CameraMode.PHOTO),
             v.camera2NightFallbackBindKey.value,
         )
         v.clearCamera2NightFallback()

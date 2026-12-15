@@ -1,67 +1,70 @@
 package dev.astatin3.ma.camera.platform
 
-import androidx.test.core.app.ApplicationProvider
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-/** Bounded session-bind retry: fake setups that fail, then succeed (or don't). */
-@RunWith(RobolectricTestRunner::class)
+/**
+ * Unbounded session-bind backoff: 300 ms, 600 ms, 1200 ms, then every 2 s,
+ * retrying until success (or cancellation), never giving up.
+ */
 class CameraSessionBindRetryTest {
 
-    @Test fun failingThenSucceedingSetupIsRetriedUntilSuccess() = runBlocking<Unit> {
+    /** Test-only escape hatch from the (deliberately) unbounded ladder. */
+    private class StopLadder : RuntimeException()
+
+    @Test fun backoffDoublesUntilSuccess() = runBlocking<Unit> {
         var attempts = 0
         val delays = mutableListOf<Long>()
-        val bound = runSessionBindWithRetry(
-            maxRetries = 2,
-            retryDelayMs = 7L,
-            delayFn = { delays += it },
-        ) {
+        runSessionBindWithBackoff(delayFn = { delays += it }) {
             attempts++
-            attempts >= 3 // fake setup fails twice, succeeds on the third try
+            attempts >= 4 // three fake failures, then the bind succeeds
         }
-        assertTrue(bound)
-        assertEquals(3, attempts)
-        assertEquals(listOf(7L, 7L), delays)
+        assertEquals(4, attempts)
+        assertEquals(
+            listOf(
+                SESSION_BIND_RETRY_INITIAL_DELAY_MS,
+                SESSION_BIND_RETRY_INITIAL_DELAY_MS * 2,
+                SESSION_BIND_RETRY_INITIAL_DELAY_MS * 4,
+                SESSION_BIND_RETRY_MAX_DELAY_MS,
+            ),
+            delays,
+        )
     }
 
-    @Test fun alwaysFailingSetupStopsAfterBoundedRetries() = runBlocking<Unit> {
-        var attempts = 0
-        val bound = runSessionBindWithRetry(
-            maxRetries = SESSION_BIND_MAX_RETRIES,
-            retryDelayMs = 1L,
-            delayFn = {},
-        ) {
-            attempts++
-            false
+    @Test fun backoffCapsAtTwoSecondsAndNeverStopsRetrying() = runBlocking<Unit> {
+        val delays = mutableListOf<Long>()
+        try {
+            runSessionBindWithBackoff(delayFn = {
+                delays += it
+                // The ladder is unbounded; stop the test after the cap is
+                // clearly reached rather than letting it spin forever.
+                if (delays.size == 6) throw StopLadder()
+            }) {
+                false
+            }
+        } catch (_: StopLadder) {
         }
-        assertFalse(bound)
-        // First attempt + SESSION_BIND_MAX_RETRIES retries, never a fourth bind.
-        assertEquals(SESSION_BIND_MAX_RETRIES + 1, attempts)
+        assertEquals(
+            listOf(300L, 600L, 1200L, 2000L, 2000L, 2000L),
+            delays,
+        )
     }
 
-    @Test fun firstTrySuccessDoesNotRetryOrDelay() = runBlocking<Unit> {
-        var attempts = 0
-        var delays = 0
-        val bound = runSessionBindWithRetry(delayFn = { delays++ }) {
-            attempts++
-            true
-        }
-        assertTrue(bound)
-        assertEquals(1, attempts)
-        assertEquals(0, delays)
+    @Test fun nextDelayDoublesAndCaps() {
+        assertEquals(600L, nextSessionBindRetryDelay(300L))
+        assertEquals(1200L, nextSessionBindRetryDelay(600L))
+        assertEquals(2000L, nextSessionBindRetryDelay(1200L))
+        assertEquals(2000L, nextSessionBindRetryDelay(2000L))
     }
 
     @Test fun cancellationSupersedesRetryLadder() = runBlocking<Unit> {
         var attempts = 0
         var cancelled = false
         try {
-            runSessionBindWithRetry(delayFn = { throw CancellationException("key changed") }) {
+            runSessionBindWithBackoff(delayFn = { throw CancellationException("key changed") }) {
                 attempts++
                 false
             }
@@ -69,17 +72,17 @@ class CameraSessionBindRetryTest {
             cancelled = true
         }
         assertTrue(cancelled)
-        assertEquals(1, attempts)
+        assertEquals(0, attempts)
     }
 
-    @Test fun manualRetryClearsFailureAndBumpsRetryCounter() {
-        val viewModel = CameraViewModel(ApplicationProvider.getApplicationContext())
-        viewModel.sessionBindFailedMutable.value = true
-        val before = viewModel.sessionBindRetryMutable.value
-        viewModel.retrySessionBind()
-        assertFalse(viewModel.sessionBindFailedMutable.value)
-        assertEquals(before + 1, viewModel.sessionBindRetryMutable.value)
-        viewModel.retrySessionBind()
-        assertEquals(before + 2, viewModel.sessionBindRetryMutable.value)
+    @Test fun firstSuccessfulBindSkipsTheLadder() = runBlocking<Unit> {
+        var delays = 0
+        var attempts = 0
+        runSessionBindWithBackoff(delayFn = { delays++ }) {
+            attempts++
+            true
+        }
+        assertEquals(1, delays)
+        assertEquals(1, attempts)
     }
 }

@@ -1,7 +1,5 @@
 package dev.astatin3.ma.camera.ui
 
-import android.content.Context
-import android.hardware.camera2.CameraManager
 import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -16,23 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.domain.LensFacing
-import dev.astatin3.ma.camera.platform.Camera2RecordingCore
-import dev.astatin3.ma.camera.platform.camera2.AndroidCamera2Driver
-import dev.astatin3.ma.camera.platform.camera2.Camera2Executor
 import dev.astatin3.ma.camera.platform.camera2.Camera2HighSpeedSession
-import dev.astatin3.ma.camera.platform.camera2.Camera2IdResolution
-import dev.astatin3.ma.camera.platform.camera2.Camera2IdResolver
-import dev.astatin3.ma.camera.platform.camera2.CharacteristicsFacade
-import dev.astatin3.ma.camera.platform.camera2.HighSpeedPlanner
-import dev.astatin3.ma.camera.platform.camera2.OnceErrorReporter
-import dev.astatin3.ma.camera.platform.camera2.PreviewSurfaceBridge
-import dev.astatin3.ma.camera.platform.camera2.PreviewSurfaceEvent
-import dev.astatin3.ma.camera.platform.camera2.RecordingSessionOwnership
-import dev.astatin3.ma.camera.platform.toCustomRecordingConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import dev.astatin3.ma.camera.platform.runSessionBindWithBackoff
 
 /**
  * Camera2 slo-mo viewfinder (piece 4): a TextureView whose surface feeds
@@ -40,28 +24,27 @@ import kotlinx.coroutines.withContext
  * core's encoder surface. Mirrors [Camera2Preview]/[Camera2NightPreview].
  *
  * Composed only when `CameraScreenState.useCamera2SloMoPreview` selects
- * it — which requires the slo-mo gate, a high-speed selection, no latched
- * fallback, and `SloMoRecordingReadiness.recordingEngineReady`. That flag
- * is false until device verification (piece 6), so today this composable
- * is never composed live and SLOW_MO preview/recording stay on the
- * CameraX high-speed session exactly as before. The plumbing exists so
- * flipping readiness after verification needs no new surface code.
+ * it — which requires the slo-mo gate, a high-speed selection, and a ready
+ * recording engine.
  *
- * [cameraId] is the bind identity only; the session opens the id
- * [Camera2IdResolver] maps from [lensFacing], never this value.
+ * Like the regular preview, binds are self-healing: a failed build enters
+ * the unbounded backoff ladder (300 ms, 600 ms, 1200 ms, then every 2 s),
+ * a session failure wakes the same loop and rebuilds, and a session-key
+ * change or disposal cancels the effect (and any in-flight delay)
+ * immediately. There is no error screen.
+ *
+ * The session opens the id [Camera2IdResolver] maps from [lensFacing].
  */
 @Composable
 internal fun Camera2SloMoPreview(
-    cameraId: String,
     lensFacing: LensFacing?,
     onSessionChanged: (Camera2HighSpeedSession?) -> Unit = {},
     onControlChanged: (dev.astatin3.ma.camera.platform.SloMoRecordingControl?) -> Unit = {},
-    onError: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val sessionHolder = remember(lensFacing) {
-        Camera2SloMoPreviewSession(context, lensFacing, onError)
+        Camera2SloMoPreviewSession(context, lensFacing)
     }
     var session by remember(sessionHolder) { mutableStateOf<Camera2HighSpeedSession?>(null) }
 
@@ -74,15 +57,31 @@ internal fun Camera2SloMoPreview(
     }
     LaunchedEffect(sessionHolder) {
         sessionHolder.build()
-        session = sessionHolder.session
-        if (session != null) {
-            onSessionChanged(session)
+        sessionHolder.session?.let {
+            session = it
+            onSessionChanged(it)
             onControlChanged(sessionHolder.recordingControl())
         }
-        sessionHolder.deliverPendingError()
+        while (true) {
+            if (sessionHolder.session == null) {
+                runSessionBindWithBackoff {
+                    sessionHolder.build()
+                    sessionHolder.session?.let {
+                        session = it
+                        onSessionChanged(it)
+                        onControlChanged(sessionHolder.recordingControl())
+                    }
+                    sessionHolder.session != null
+                }
+            }
+            sessionHolder.awaitFailure() ?: break
+            sessionHolder.discardSession()
+        }
     }
 
-    if (session == null) {
+    val liveSession = session
+    if (liveSession == null) {
+        // Binding: a plain black fill. Failures retry silently.
         Box(modifier = modifier.background(Color.Black))
         return
     }

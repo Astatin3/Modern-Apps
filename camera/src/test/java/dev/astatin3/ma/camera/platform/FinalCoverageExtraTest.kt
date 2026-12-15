@@ -23,7 +23,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
@@ -88,17 +87,6 @@ class FinalCoverageExtraTest {
         assertFalse(v.videoSnapshotSupported.value); assertFalse(v.focusLocked.value)
     }
 
-    @Test fun retryClearsFailureAndLatch() {
-        val v = vm(); v.onCamera2PreviewFailed("0"); assertTrue(v.sessionBindFailed.value)
-        val before = v.sessionBindRetry.value; v.retrySessionBind()
-        assertFalse(v.sessionBindFailed.value); assertEquals(before + 1, v.sessionBindRetry.value); assertNull(v.camera2FallbackBindKey.value)
-    }
-    @Test fun latchIsOneShotPerBindKey() {
-        val latch = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch()
-        val k = dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch.bindKey("0", CameraMode.PHOTO)
-        assertEquals("0:PHOTO", k); assertTrue(latch.recordFailure(k)); assertFalse(latch.recordFailure(k)); assertTrue(latch.isLatched(k))
-        latch.reset(); assertFalse(latch.isLatched(k))
-    }
     @Test fun teardownAfterFailedBindClearsTransientState() { val v = vm(); dirtyTeardownState(v); v.teardownSession(); assertTeardownCleared(v) }
 
 }

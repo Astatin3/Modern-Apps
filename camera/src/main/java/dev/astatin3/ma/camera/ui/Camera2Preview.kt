@@ -1,10 +1,7 @@
 package dev.astatin3.ma.camera.ui
 
-import android.content.Context
-import android.hardware.camera2.CameraManager
 import android.view.TextureView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,34 +12,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.domain.LensFacing
-import dev.astatin3.ma.camera.platform.camera2.AndroidCamera2Driver
-import dev.astatin3.ma.camera.platform.camera2.Camera2Executor
-import dev.astatin3.ma.camera.platform.camera2.Camera2IdResolution
-import dev.astatin3.ma.camera.platform.camera2.Camera2IdResolver
 import dev.astatin3.ma.camera.platform.camera2.Camera2Session
-import dev.astatin3.ma.camera.platform.camera2.CharacteristicsFacade
-import dev.astatin3.ma.camera.platform.camera2.FrameSize
-import dev.astatin3.ma.camera.platform.camera2.OnceErrorReporter
-import dev.astatin3.ma.camera.platform.camera2.PreviewSurfaceBridge
-import dev.astatin3.ma.camera.platform.camera2.PreviewSurfaceEvent
-import dev.astatin3.ma.camera.platform.camera2.RawRingConfig
-import dev.astatin3.ma.camera.platform.camera2.RawRingGate
-import dev.astatin3.ma.camera.platform.camera2.ReprocessRingConfig
-import dev.astatin3.ma.camera.platform.camera2.ReprocessRingGate
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import dev.astatin3.ma.camera.platform.runSessionBindWithBackoff
 
 /**
  * Camera2 (Phase 2) viewfinder: a TextureView whose surface feeds a
- * [Camera2Session]. Rendered only when the preview-engine gate selects
- * Camera2 (PHOTO + gate on — see `PreviewEnginePolicy`); the CameraX
- * viewfinder path is untouched otherwise.
+ * [Camera2Session]. Camera2 is the only preview engine, so this is the
+ * regular viewfinder for every mode.
+ *
+ * Binds are self-healing: a failed build enters an unbounded backoff ladder
+ * (300 ms, 600 ms, 1200 ms, then every 2 s) and keeps retrying while this
+ * composition lives. A session failure after binding wakes the same loop
+ * and rebuilds with the next, smaller output profile. Nothing is ever
+ * surfaced as an error screen, and a session-key change
+ * (mode/lens/lifecycle/settings rebind) or disposal cancels the effect —
+ * and any in-flight delay — immediately.
  *
  * The [modifier] carries the same graphicsLayer RenderEffects / clipping as
  * the CameraX preview, so warmth/bokeh grading composites identically over
@@ -50,13 +37,6 @@ import kotlinx.coroutines.withContext
  *
  * Ownership: this composition owns the executor and the session; both are
  * torn down when it leaves composition (mode switch, lens flip, gate off).
- *
- * [cameraId] is the bind identity only (the selected lens's id, used for
- * the fallback-latch key). It is NEVER handed to CameraManager: the session
- * is opened with the id [Camera2IdResolver] maps from [lensFacing] over
- * `CameraManager.cameraIdList`. A mapping or characteristics failure is an
- * error path (one [onError] via the holder's one-shot gate, delivered after
- * composition), never an exception escaping composition.
  *
  * Startup ordering: the holder is keyed on [lensFacing] only, so the
  * background lens enumeration reconciling the startup-seeded lens (same
@@ -69,7 +49,6 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun Camera2Preview(
-    cameraId: String,
     lensFacing: LensFacing?,
     zoomRatio: Float,
     torchOn: Boolean,
@@ -77,7 +56,6 @@ internal fun Camera2Preview(
     flashSetting: dev.astatin3.ma.camera.domain.FlashSetting =
         dev.astatin3.ma.camera.domain.FlashSetting.OFF,
     onSessionChanged: (Camera2Session?) -> Unit = {},
-    onError: (String) -> Unit = {},
     /** Called once when the bind is first requested (startup ordering log). */
     onBindRequested: () -> Unit = {},
     /** Plane consumer for the analysis stream; null = no analysis output. */
@@ -86,24 +64,9 @@ internal fun Camera2Preview(
 ) {
     val context = LocalContext.current
     val sessionHolder = remember(lensFacing) {
-        Camera2PreviewSession(context, lensFacing, onError, analysisConsumer)
+        Camera2PreviewSession(context, lensFacing, analysisConsumer)
     }
     var session by remember(sessionHolder) { mutableStateOf<Camera2Session?>(null) }
-    val rebuildScope = androidx.compose.runtime.rememberCoroutineScope()
-    // A configure/device failure before the first frame rebuilds the
-    // session with the next, smaller output profile (the holder owns
-    // the ladder); only exhausting it reports through onError.
-    sessionHolder.rebuildHandler = {
-        rebuildScope.launch {
-            // The HAL unregisters the device for a moment after a
-            // configure death; give it time to come back before reopening.
-            kotlinx.coroutines.delay(4000)
-            if (sessionHolder.isClosedForRebuild()) return@launch
-            val rebuilt = sessionHolder.rebuildNext()
-            session = rebuilt
-            if (rebuilt != null) onSessionChanged(rebuilt)
-        }
-    }
 
     DisposableEffect(sessionHolder) {
         onDispose {
@@ -111,16 +74,32 @@ internal fun Camera2Preview(
             sessionHolder.close()
         }
     }
-    // Build the session off-main, then publish it. Init/mapping failures are
-    // delivered here, after composition, exactly once: reporting them from
-    // remember{} would mutate ViewModel state mid-composition and re-enter
-    // this composable in the same pass.
+    // Build the session off-main, then publish it. The first attempt is
+    // immediate; failures run the backoff ladder. Once bound, the loop
+    // parks on the session's failure channel (no polling) and rebuilds
+    // after the next failure. Cancelling this effect (key change, disposal)
+    // cancels the ladder and its pending delay.
     LaunchedEffect(sessionHolder) {
         onBindRequested()
         sessionHolder.build()
-        session = sessionHolder.session
-        if (session != null) onSessionChanged(session)
-        sessionHolder.deliverPendingError()
+        sessionHolder.session?.let {
+            session = it
+            onSessionChanged(it)
+        }
+        while (true) {
+            if (sessionHolder.session == null) {
+                runSessionBindWithBackoff {
+                    sessionHolder.build()
+                    sessionHolder.session?.let {
+                        session = it
+                        onSessionChanged(it)
+                    }
+                    sessionHolder.session != null
+                }
+            }
+            sessionHolder.awaitFailure() ?: break
+            sessionHolder.discardSession()
+        }
     }
     LaunchedEffect(session, zoomRatio) { session?.setZoomRatio(zoomRatio) }
     LaunchedEffect(session, torchOn) { session?.setTorch(torchOn) }
@@ -133,10 +112,8 @@ internal fun Camera2Preview(
 
     val liveSession = session
     if (liveSession == null) {
-        // Building (one frame) or failed bind: on failure the fallback latch
-        // (signalled via onError) switches this bind to CameraX; until that
-        // recomposition lands, black-fill instead of constructing another
-        // Camera2PreviewSession.
+        // Binding: a plain black fill. Failures retry silently; there is no
+        // bind-failure screen.
         Box(modifier = modifier.background(Color.Black))
         return
     }

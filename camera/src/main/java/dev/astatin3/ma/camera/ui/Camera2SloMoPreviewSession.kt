@@ -2,6 +2,7 @@ package dev.astatin3.ma.camera.ui
 
 import android.content.Context
 import android.hardware.camera2.CameraManager
+import android.view.TextureView
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.domain.LensFacing
 import dev.astatin3.ma.camera.platform.Camera2RecordingCore
@@ -12,28 +13,27 @@ import dev.astatin3.ma.camera.platform.camera2.Camera2IdResolution
 import dev.astatin3.ma.camera.platform.camera2.Camera2IdResolver
 import dev.astatin3.ma.camera.platform.camera2.CharacteristicsFacade
 import dev.astatin3.ma.camera.platform.camera2.HighSpeedPlanner
-import dev.astatin3.ma.camera.platform.camera2.OnceErrorReporter
 import dev.astatin3.ma.camera.platform.camera2.PreviewSurfaceBridge
 import dev.astatin3.ma.camera.platform.camera2.PreviewSurfaceEvent
 import dev.astatin3.ma.camera.platform.camera2.RecordingSessionOwnership
 import dev.astatin3.ma.camera.platform.toCustomRecordingConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
 /**
- * Owns the slo-mo viewfinder's Camera2 high-speed session and its shared
- * recording core. Preview starts the core's preview drain as soon as the
- * encoder surface is prepared, so the constrained HFR session never stalls
- * on a full encoder input queue; a record press converts that drain into
- * the muxed recording drain, and finalization releases the spent core,
- * builds a fresh one and reopens the session with preview draining again.
- * [close] closes the session and releases the core (which stops any
- * preview drain) before shutting the executor down.
+ * Shared core + high-speed executor + bridge for one slo-mo preview bind,
+ * built once, rebuilt on demand, closed once. Mirrors
+ * [Camera2PreviewSession]: build failures leave [session] null for the
+ * owner's backoff ladder, a session failure wakes the owner's loop through
+ * [failures], and a rebuild opens the fresh session on the live preview
+ * surface with preview draining again. [close] closes the session and
+ * releases the core (which stops any preview drain) before shutting the
+ * executor down.
  */
 internal class Camera2SloMoPreviewSession(
     private val context: Context,
     private val lensFacing: LensFacing?,
-    onError: (String) -> Unit = {},
 ) {
     val executor = Camera2Executor("Camera2SloMoPreview-${lensFacing?.name ?: "unknown"}")
 
@@ -69,19 +69,14 @@ internal class Camera2SloMoPreviewSession(
     @Volatile
     private var closed = false
 
-    private val errorGate = OnceErrorReporter(onError)
+    /** True while the current session has been opened on the bridge's surface. */
+    private var surfaceOpen = false
 
-    @Volatile
-    private var pendingInitError: String? = null
+    /** Session failures, conflated: the owner only needs to know it should rebuild. */
+    private val failures = Channel<String>(Channel.CONFLATED)
 
     val bridge: PreviewSurfaceBridge =
         PreviewSurfaceBridge { event ->
-            val liveSession = session
-            val liveCameraId = resolvedCameraId
-            val liveCore = core
-            if (liveSession == null || liveCameraId == null || liveCore == null) {
-                return@PreviewSurfaceBridge
-            }
             when (event) {
                 is PreviewSurfaceEvent.Available -> {
                     lastPreviewSurface = event.surface
@@ -89,30 +84,47 @@ internal class Camera2SloMoPreviewSession(
                     // the HFR size list: pin the preview texture's buffers
                     // to the selection size before configuring.
                     selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
-                    val encoderSurface = liveCore.prepareEncoderSurface()
-                    if (encoderSurface == null) {
-                        errorGate.report("slo-mo encoder surface unavailable")
-                    } else {
-                        // The codec must consume the HFR frames during preview;
-                        // otherwise its input queue fills and the HAL freezes.
-                        liveCore.startPreviewDrain()
-                        liveSession.open(liveCameraId, encoderSurface, event.surface)
-                    }
+                    openOnSurface(event.surface)
                 }
                 is PreviewSurfaceEvent.SizeChanged -> {
-                    liveSession.close()
+                    lastPreviewSurface = event.surface
+                    // No resize API on the high-speed session: reopen at the
+                    // new size so the stream is re-validated up front.
+                    session?.close()
+                    surfaceOpen = false
                     selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
-                    val encoderSurface = liveCore.prepareEncoderSurface()
-                    if (encoderSurface == null) {
-                        errorGate.report("slo-mo encoder surface unavailable")
-                    } else {
-                        liveCore.startPreviewDrain()
-                        liveSession.open(liveCameraId, encoderSurface, event.surface)
-                    }
+                    openOnSurface(event.surface)
                 }
-                is PreviewSurfaceEvent.Destroyed -> liveSession.close()
+                is PreviewSurfaceEvent.Destroyed -> {
+                    surfaceOpen = false
+                    session?.close()
+                }
             }
         }
+
+    /**
+     * Prepares the encoder surface and opens the current session on
+     * [surface] once. A missing encoder surface is a failure the owner
+     * retries, never a user-visible error.
+     */
+    private fun openOnSurface(surface: android.view.Surface) {
+        val liveSession = session ?: return
+        val liveCameraId = resolvedCameraId ?: return
+        val liveCore = core ?: return
+        if (surfaceOpen) return
+        val encoderSurface = liveCore.prepareEncoderSurface()
+        if (encoderSurface == null) {
+            val message = "slo-mo encoder surface unavailable"
+            Log.status("Camera2SloMoPreview", message)
+            failures.trySend(message)
+            return
+        }
+        // The codec must consume the HFR frames during preview; otherwise
+        // its input queue fills and the HAL freezes.
+        liveCore.startPreviewDrain()
+        surfaceOpen = true
+        liveSession.open(liveCameraId, encoderSurface, surface)
+    }
 
     suspend fun build() {
         if (session != null || closed) return
@@ -130,7 +142,8 @@ internal class Camera2SloMoPreviewSession(
                             CharacteristicsFacade.cameraIdFacings(manager),
                         )
                 ) {
-                    is Camera2IdResolution.Unavailable -> pendingInitError = resolution.reason
+                    is Camera2IdResolution.Unavailable ->
+                        Log.status("Camera2SloMoPreview", resolution.reason)
                     is Camera2IdResolution.Resolved -> {
                         resolvedCameraId = resolution.cameraId
                         val facade =
@@ -142,10 +155,13 @@ internal class Camera2SloMoPreviewSession(
                             )
                         val selection = HighSpeedPlanner.select(facade.snapshot)
                         if (selection == null) {
-                            pendingInitError = "no constrained high-speed slo-mo point " +
-                                "(id=${resolution.cameraId} facing=$lensFacing " +
-                                "snapshotFacing=${facade.snapshot.lensFacing} " +
-                                "constrained=${facade.snapshot.supportsConstrainedHighSpeedVideo})"
+                            Log.status(
+                                "Camera2SloMoPreview",
+                                "no constrained high-speed slo-mo point " +
+                                    "(id=${resolution.cameraId} facing=$lensFacing " +
+                                    "snapshotFacing=${facade.snapshot.lensFacing} " +
+                                    "constrained=${facade.snapshot.supportsConstrainedHighSpeedVideo})",
+                            )
                             return@withContext
                         }
                         this@Camera2SloMoPreviewSession.selection = selection
@@ -172,16 +188,22 @@ internal class Camera2SloMoPreviewSession(
                                     object : Camera2HighSpeedSession.Listener {
                                         override fun onError(message: String) {
                                             Log.status("Camera2SloMoPreview", message)
-                                            errorGate.report(message)
+                                            failures.trySend(message)
                                         }
                                     },
                             )
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // A session-key change / disposal cancelled the bind: never
+            // swallow it into a "retry later" path.
+            throw e
         } catch (e: RuntimeException) {
-            Log.error("Camera2SloMoPreview", "slo-mo preview init threw", e)
-            pendingInitError = "Camera2 slo-mo preview init failed for facing $lensFacing: ${e.message}"
+            Log.status(
+                "Camera2SloMoPreview",
+                "slo-mo preview build failed for facing $lensFacing: ${e.message}",
+            )
         }
         if (closed) {
             built?.close()
@@ -198,8 +220,33 @@ internal class Camera2SloMoPreviewSession(
             core = null
             built?.close()
             builtCore?.release()
+            return
+        }
+        // A rebuild keeps the existing TextureView, so no Available event
+        // will arrive: open on the live surface now. The first bind has no
+        // view yet and opens from the bridge's Available event.
+        val surface = bridge.state.surface
+        if (built != null && surface != null) {
+            openOnSurface(surface)
         }
     }
+
+    /**
+     * Drops a dead session/core so the owner's ladder can rebuild. A
+     * recording in flight is abandoned with the session (a dead camera
+     * cannot finish it).
+     */
+    fun discardSession() {
+        if (closed) return
+        surfaceOpen = false
+        session?.close()
+        session = null
+        core?.release()
+        core = null
+    }
+
+    /** Parks the owner's retry loop until the current session fails. */
+    suspend fun awaitFailure(): String? = failures.receiveCatching().getOrNull()
 
     /** The record control the ViewModel drives; session/core stay owned here. */
     fun recordingControl(): dev.astatin3.ma.camera.platform.SloMoRecordingControl =
@@ -354,27 +401,24 @@ internal class Camera2SloMoPreviewSession(
         val previewSurface = lastPreviewSurface
         if (liveSession != null && cameraId != null && previewSurface != null && !closed) {
             liveSession.close()
+            surfaceOpen = false
             val encoderSurface = fresh.prepareEncoderSurface()
             if (encoderSurface != null) {
                 fresh.startPreviewDrain()
+                surfaceOpen = true
                 liveSession.open(cameraId, encoderSurface, previewSurface)
             }
         }
     }
 
-    fun deliverPendingError() {
-        val message = pendingInitError ?: return
-        pendingInitError = null
-        Log.status("Camera2SloMoPreview", message)
-        errorGate.report(message)
-    }
-
     fun close() {
         closed = true
+        surfaceOpen = false
         session?.close()
         session = null
         core?.release()
         core = null
+        failures.close()
         executor.shutdown()
     }
 

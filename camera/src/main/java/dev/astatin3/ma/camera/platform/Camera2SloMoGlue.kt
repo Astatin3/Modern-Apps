@@ -151,8 +151,7 @@ internal fun CameraViewModel.evaluateCamera2SloMoDecision() {
  * Save-path glue for one finished Camera2 slo-mo attempt (piece 7): a
  * readable, error-free staged file lands through the same
  * `saveVideoStaged` seam as every other Camera2/CameraX recording; a
- * failed attempt discards its file, latches this bind one-shot, and
- * rebinds the CameraX HFR ladder so the next press records on CameraX.
+ * failed attempt discards its file and surfaces the recording error.
  * Runs its file I/O off-main. Returns the action taken (for tests/logs).
  */
 internal fun CameraViewModel.handleCamera2SloMoFinalized(
@@ -160,12 +159,8 @@ internal fun CameraViewModel.handleCamera2SloMoFinalized(
     stagedFile: File,
     outcomeError: Boolean,
     outputReadable: Boolean,
-    cameraId: String,
 ): SloMoSaveAction {
-    val alreadyLatched = camera2SloMoFallbackBindKeyMutable.value ==
-        dev.astatin3.ma.camera.platform.camera2.Camera2FallbackLatch
-            .bindKey(cameraId, cameraModeMutable.value)
-    val action = SloMoSavePathPolicy.actionFor(outcomeError, outputReadable, alreadyLatched)
+    val action = SloMoSavePathPolicy.actionFor(outcomeError, outputReadable)
     viewModelScope.launch {
         when (action) {
             SloMoSaveAction.SAVE_STAGED -> withContext(Dispatchers.IO) {
@@ -176,18 +171,9 @@ internal fun CameraViewModel.handleCamera2SloMoFinalized(
             }
             SloMoSaveAction.DISCARD_AND_ERROR -> {
                 withContext(Dispatchers.IO) { stagedFile.delete() }
-                // One-shot latch (no CameraX to rebind to): surface a
-                // retryable error and clear the latch so the next press
-                // gets a fresh Camera2 attempt.
-                if (onCamera2SloMoFailed(cameraId)) {
-                    com.vayunmathur.library.util.AppMessages.show(
-                        app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed)
-                    )
-                    clearCamera2SloMoFallback()
-                }
-            }
-            SloMoSaveAction.DISCARD_LATCHED -> withContext(Dispatchers.IO) {
-                stagedFile.delete()
+                com.vayunmathur.library.util.AppMessages.show(
+                    app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed)
+                )
             }
         }
     }
@@ -258,13 +244,11 @@ internal fun CameraViewModel.startCamera2SloMoRecording() {
     control.start(cacheFile) { file, ok ->
         isRecordingMutable.value = false
         stopRecordingTimer()
-        val cameraId = selectedLensMutable.value?.logicalCameraId.orEmpty()
         handleCamera2SloMoFinalized(
             displayName = displayName,
             stagedFile = file,
             outcomeError = !ok,
             outputReadable = ok,
-            cameraId = cameraId,
         )
     }
 }

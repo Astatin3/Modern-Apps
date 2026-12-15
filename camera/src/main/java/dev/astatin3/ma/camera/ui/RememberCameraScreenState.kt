@@ -62,13 +62,9 @@ internal fun rememberCameraScreenState(viewModel: CameraViewModel): CameraScreen
     val photoSessionActive by viewModel.photoSessionActive.collectAsState()
     val analysisStreamActive by viewModel.analysisStreamActive.collectAsState()
     val nightExtAvailable by viewModel.nightExtensionUsable.collectAsState()
-    val camera2FallbackBindKey by viewModel.camera2FallbackBindKey.collectAsState()
     val camera2NightSessionActive by viewModel.camera2NightSessionActive.collectAsState()
     val camera2NightFallbackBindKey by viewModel.camera2NightFallbackBindKey.collectAsState()
-    val camera2SloMoFallbackBindKey by viewModel.camera2SloMoFallbackBindKey.collectAsState()
     val camera2Recording by viewModel.camera2Recording.collectAsState()
-    val sessionBindFailed by viewModel.sessionBindFailed.collectAsState()
-    val sessionBindRetry by viewModel.sessionBindRetry.collectAsState()
     val availableZoomLevels by viewModel.availableZoomLevels.collectAsState()
     val galleryBitmap by viewModel.galleryThumbnail.collectAsState()
 
@@ -95,9 +91,8 @@ internal fun rememberCameraScreenState(viewModel: CameraViewModel): CameraScreen
         isoStops, longExposureProgress, longExposureRemaining, lowLightDetected,
         nightModeActive, extensionStrength, sloMoSupported, highSpeedActive,
         photoSessionActive, analysisStreamActive, nightExtAvailable,
-        camera2FallbackBindKey, camera2NightSessionActive,
-        camera2NightFallbackBindKey, camera2SloMoFallbackBindKey, camera2Recording,
-        sessionBindFailed, sessionBindRetry,
+        camera2NightSessionActive,
+        camera2NightFallbackBindKey, camera2Recording,
         availableZoomLevels, galleryBitmap, panoSweeping, panoStitching, panoDots,
         panoCurrentAngle, panoDirection, panoPitch,
     ) {
@@ -164,12 +159,8 @@ internal fun rememberCameraScreenState(viewModel: CameraViewModel): CameraScreen
             activeSettingState = activeSettingState,
             maskBitmapState = maskBitmapState,
             deviceRotationState = deviceRotationState,
-            sessionBindFailed = sessionBindFailed,
-            sessionBindRetry = sessionBindRetry,
-            camera2FallbackBindKey = camera2FallbackBindKey,
             camera2NightSessionActive = camera2NightSessionActive,
             camera2NightFallbackBindKey = camera2NightFallbackBindKey,
-            camera2SloMoFallbackBindKey = camera2SloMoFallbackBindKey,
             camera2Recording = camera2Recording,
         )
     }
