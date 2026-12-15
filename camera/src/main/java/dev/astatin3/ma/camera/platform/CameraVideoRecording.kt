@@ -560,7 +560,8 @@ private fun CameraViewModel.onCamera2RecordingFinalized(
         } else {
             cacheFile
         }
-        saveVideoStaged(displayName, fileToSave)?.let { setLastCaptureUri(it) }
+        saveVideoStaged(displayName, fileToSave, motionPhoto = timed)
+            ?.let { setLastCaptureUri(it) }
         fileToSave.delete()
     }
 }
@@ -731,7 +732,10 @@ private fun CameraViewModel.onSessionMotionPhotoFinalized(
     }
     timedCaptureScope.launch(Dispatchers.IO) {
         if (!cacheFile.exists()) return@launch
-        saveVideoStaged(displayName, cacheFile)?.let { setLastCaptureUri(it) }
+        // A motion take is always a PHOTO-mode recording: tag the clip so the
+        // gallery presents it as a photo (issue 0033).
+        saveVideoStaged(displayName, cacheFile, motionPhoto = true)
+            ?.let { setLastCaptureUri(it) }
         cacheFile.delete()
     }
 }

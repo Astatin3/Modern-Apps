@@ -11,7 +11,7 @@
 
 ## Overview
 **Purpose:** Pure-JVM media plumbing — Opus encode/remux/tag (Ogg), PCM buffers, polyphase resampling, Vorbis comments, and the trailing MP4 poster box (`VideoPosterTag`). Used by music/cast/communicate recording and playback paths, and by camera/gallery for video thumbnails.
-**How to use:** Transcode via `OpusTranscoder`, remux via `OpusRemuxer`, tag via `OggOpusTagger` + `VorbisComments`; resample with `PolyphaseResampler`; read/append a video's embedded JPEG poster with `VideoPosterTag.read`/`append`.
+**How to use:** Transcode via `OpusTranscoder`, remux via `OpusRemuxer`, tag via `OggOpusTagger` + `VorbisComments`; resample with `PolyphaseResampler`; read/append a video's embedded JPEG poster with `VideoPosterTag.read`/`append`. The box's flag bit 1 (`motionPhoto`) marks a clip as a Motion Photo take: the camera writes it and the gallery reads it back to present the clip as a photo.
 **Entry points:** `OpusTranscoder.kt` → `OpusRemuxer.kt` → `OggOpusTagger.kt`; `VideoPosterTag.kt` for poster boxes.
 **Gotchas:** Container/poster helpers stay pure Java/Kotlin (`java.io`/`java.nio`, no Android media APIs) so they run in JVM unit tests; only the Opus remux/tag path touches `android.media`.
 

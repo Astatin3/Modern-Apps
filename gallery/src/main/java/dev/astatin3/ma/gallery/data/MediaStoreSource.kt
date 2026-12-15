@@ -1,6 +1,7 @@
 package dev.astatin3.ma.gallery.data
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.database.Cursor
 import android.os.Environment
 import android.provider.MediaStore
@@ -9,6 +10,7 @@ import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.domain.MEDIA_BURST_PREFIX
 import dev.astatin3.ma.gallery.domain.isBurst
+import dev.astatin3.ma.gallery.platform.MotionClipTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -80,13 +82,14 @@ object MediaStoreSource {
                         duration = cursor.getColumnIndexOrThrow(MediaStore.Video.VideoColumns.DURATION),
                     )
                 while (cursor.moveToNext()) {
-                    rowItem(cursor, columns, roots)?.let(items::add)
+                    rowItem(context, cursor, columns, roots)?.let(items::add)
                 }
             }
         return items
     }
 
     private fun rowItem(
+        context: ContentResolver,
         cursor: Cursor,
         columns: Columns,
         roots: List<String>,
@@ -95,17 +98,35 @@ object MediaStoreSource {
         val folderPath = cursor.getString(columns.path)?.trimEnd('/') ?: return null
         if (!underAnyRoot(folderPath, roots)) return null
         val video = cursor.getInt(columns.type) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+        val id = cursor.getLong(columns.id).toString()
+        // A motion take is a plain MP4 tagged by the camera; the row alone
+        // cannot tell it from a video, so read the tag.
+        val motion =
+            video &&
+                MotionClipTag.isMotionPhoto(
+                    context,
+                    ContentUris.withAppendedId(
+                        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                        id.toLong(),
+                    ),
+                )
         val dateTakenMs =
             cursor.getLong(columns.taken).takeIf { it > 0 }
                 ?: (cursor.getLong(columns.modified) * MILLIS_PER_SECOND)
         return GalleryItem(
-            id = cursor.getLong(columns.id).toString(),
+            id = id,
             folderPath = folderPath,
             name = name,
-            kind = if (video) Kind.VIDEO else Kind.STILL,
+            kind =
+                when {
+                    motion -> Kind.MOTION
+                    video -> Kind.VIDEO
+                    else -> Kind.STILL
+                },
             sizeBytes = cursor.getLong(columns.size).coerceAtLeast(0L),
             dateTakenMs = dateTakenMs,
-            durationMs = cursor.getLong(columns.duration).takeIf { video && it > 0 },
+            // A motion photo is a photo: no duration, so no duration pill.
+            durationMs = cursor.getLong(columns.duration).takeIf { video && !motion && it > 0 },
             coverMs = null,
             frameCount = null,
         )

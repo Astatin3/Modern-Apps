@@ -157,7 +157,7 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/data/MediaStoreSaver.kt
 - dev/astatin3/ma/camera/data/CameraSettings.kt
 - dev/astatin3/ma/camera/data/CameraSaveLocation.kt
-- dev/astatin3/ma/camera/data/CameraSaveRouting.kt — `saveVideoStaged` embeds the recording's first-frame poster box (`VideoPosterEmbedder`) into the staged cache file before the MediaStore/SAF copy
+- dev/astatin3/ma/camera/data/CameraSaveRouting.kt — `saveVideoStaged` embeds the recording's first-frame poster box (`VideoPosterEmbedder`) into the staged cache file before the MediaStore/SAF copy; a motion take passes `motionPhoto = true`, which sets the poster box's motion flag so the gallery reads the clip as a photo
 - dev/astatin3/ma/camera/data/VideoPosterEmbedder.kt — extracts the first sync frame, bakes container rotation, caps it at 48 KiB, and appends it via `VideoPosterTag`
 
 ## Verify (this module only)

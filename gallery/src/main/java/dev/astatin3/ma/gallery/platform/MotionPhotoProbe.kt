@@ -14,11 +14,14 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * A classic XMP motion photo's clip, extracted into the app cache for the
- * editor's key-frame picker.
+ * A motion photo's clip, as the editor's key-frame picker reads it.
+ *
+ * [uri] is the clip itself: an extracted XMP trailer in the app cache for a
+ * classic motion photo, or the item's own video file when the camera saved the
+ * take as a clip (issue 0033).
  */
 data class MotionClip(
-    val cacheFile: File,
+    val uri: Uri,
     val durationMs: Long,
     val width: Int,
     val height: Int,
@@ -134,7 +137,7 @@ object MotionPhotoProbe {
         return try {
             retriever.setDataSource(file.absolutePath)
             MotionClip(
-                cacheFile = file,
+                uri = Uri.fromFile(file),
                 durationMs =
                     retriever
                         .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)

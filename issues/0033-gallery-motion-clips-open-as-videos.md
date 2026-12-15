@@ -1,8 +1,8 @@
 # 0033 — Motion-photo clips open in the gallery as ordinary videos
 
-Status: open
+Status: fixed
 Area: gallery
-Commit: —
+Commit: pending
 
 ## Symptom
 
@@ -42,3 +42,26 @@ whether a video file is the motion payload of a still, so the clip gets the full
 Displaying the key frame must not require decoding the whole clip. Coil's video frame decoder seeks
 to a timestamp and decodes one frame, so a preview-only path (frame at t, no full decode) should be
 possible; the fix must measure decode time and memory on a 250 ms 1080p clip before choosing.
+
+## Fix
+
+The camera now marks its motion takes and the gallery reads that mark instead of guessing from
+the file type.
+
+- `library/media`'s `VideoPosterTag` gained a second flag bit (`motionPhoto`), carried in the same
+  trailing `uuid` box the camera already appends to every recording's cache file. Reading is
+  unchanged for old files: the bit is simply clear.
+- `VideoPosterEmbedder.embed(file, motionPhoto)` sets it, and `saveVideoStaged(..., motionPhoto)`
+  passes it from both motion finalize paths (`onSessionMotionPhotoFinalized` and the PHOTO-mode
+  timed take in `onCamera2RecordingFinalized`). Normal video, timelapse and slow-motion takes stay
+  untagged.
+- `MediaStoreSource.rowItem` reads the box for each video row (`MotionClipTag.isMotionPhoto`, on
+  `Dispatchers.IO`) and classifies a tagged row as `Kind.MOTION` with `durationMs = null`, so the
+  grid drops the duration pill and `MediaGridCell` shows the LIVE badge.
+- The viewer already mounted its player only for `Kind.VIDEO`, so a motion clip now stops opening
+  the player; `ViewerScreen` paints its key frame through a `videoFrameMillis` request
+  (`rememberMotionStillModel`) instead of handing the video URI to the image decoder.
+
+Verified on the OnePlus 5T: a fresh 250 ms take carries `flags = 3` (rotation baked + motion) in its
+trailing box, the grid tile shows LIVE with no duration, and opening it shows the frame fullscreen
+with zoom, share, favorite, info and delete — no transport controls, no scrub bar.

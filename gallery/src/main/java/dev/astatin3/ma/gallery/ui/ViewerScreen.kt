@@ -132,10 +132,13 @@ fun ViewerScreen(
                 ViewerPage(
                     item = pageItem,
                     stillModel =
-                        if (onCurrentPage && pageItem.kind == Kind.BURST) {
-                            burstFrames.getOrNull(burstCover)
-                        } else {
-                            ItemUris.contentUri(pageItem)
+                        when {
+                            onCurrentPage && pageItem.kind == Kind.BURST ->
+                                burstFrames.getOrNull(burstCover)
+                            // A motion clip has no still of its own: paint its
+                            // key frame, never the video URI.
+                            pageItem.kind == Kind.MOTION -> rememberMotionStillModel(pageItem)
+                            else -> ItemUris.contentUri(pageItem)
                         },
                     isMotion = onCurrentPage && isMotion,
                     videoUri = if (onCurrentPage) videoUri else null,
@@ -150,7 +153,13 @@ fun ViewerScreen(
                     canScrub = current.kind == Kind.BURST,
                     // The editor opens for stills; motion photos are stills.
                     // Video and bursts own no single editable still.
-                    onEdit = if (current.kind == Kind.STILL) ({ onEdit(current.id) }) else null,
+                    // A motion clip edits from its key frame, like any photo.
+                    onEdit =
+                        if (current.kind == Kind.STILL || current.kind == Kind.MOTION) {
+                            ({ onEdit(current.id) })
+                        } else {
+                            null
+                        },
                     onBack = onBack,
                     onShare = {
                         shareItem(context, messenger, current, burstFrames, burstCover)

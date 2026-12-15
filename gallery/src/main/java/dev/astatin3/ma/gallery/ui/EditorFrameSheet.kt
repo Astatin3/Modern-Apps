@@ -1,7 +1,6 @@
 package dev.astatin3.ma.gallery.ui
 
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -68,8 +67,11 @@ internal fun EditorFrameSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val uri = remember(clip) { Uri.fromFile(clip.cacheFile) }
-    var thumbs by remember(clip) { mutableStateOf(emptyList<Bitmap>()) }
+    val uri = remember(clip) { clip.uri }
+    // Null while the filmstrip decodes: a short clip's frames are decoded on
+    // demand, and claiming "no frames" before the decode finishes would hide a
+    // picker that is on its way.
+    var thumbs by remember(clip) { mutableStateOf<List<Bitmap>?>(null) }
     LaunchedEffect(clip) {
         thumbs =
             if (clip.durationMs > 0) {
@@ -118,7 +120,15 @@ internal fun EditorFrameSheet(
                         IconClose()
                     }
                 }
-                if (thumbs.isEmpty()) {
+                val frames = thumbs
+                if (frames == null) {
+                    // Decoding; the row of empty tiles keeps the sheet's height.
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        repeat(FRAME_COUNT) {
+                            FrameTile(selected = false, onClick = {}, enabled = false) {}
+                        }
+                    }
+                } else if (frames.isEmpty()) {
                     Text(
                         text = stringResource(R.string.editor_key_frame_empty),
                         style = MaterialTheme.typography.bodyMedium,
@@ -128,7 +138,7 @@ internal fun EditorFrameSheet(
                         modifier = Modifier.fillMaxWidth().height(72.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        itemsIndexed(thumbs) { index, bitmap ->
+                        itemsIndexed(frames) { index, bitmap ->
                             FrameTile(
                                 selected = index == selectedIndex,
                                 onClick = { onSelect(times.getOrElse(index) { 0L }) },
@@ -152,6 +162,7 @@ internal fun EditorFrameSheet(
 private fun FrameTile(
     selected: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(6.dp)
@@ -166,7 +177,7 @@ private fun FrameTile(
                     Modifier
                 },
             ).background(Color.Black.copy(alpha = 0.25f))
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
     ) {
         content()
     }

@@ -5,6 +5,11 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -56,19 +61,59 @@ object FrameExtract {
     ): List<Bitmap> =
         withContext(Dispatchers.IO) {
             if (durationMs <= 0 || count <= 0) return@withContext emptyList()
-            withRetriever(context, uri) { retriever ->
-                val last = (count - 1).coerceAtLeast(1)
-                (0 until count).mapNotNull { index ->
-                    val timeMs = durationMs * index / last
-                    retriever.getScaledFrameAtTime(
-                        timeMs * MICROS_PER_MILLI,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                        THUMB_WIDTH,
-                        THUMB_HEIGHT,
-                    )
-                }
-            }.orEmpty()
+            val last = (count - 1).coerceAtLeast(1)
+            val gate = Semaphore(THUMB_PARALLELISM)
+            coroutineScope {
+                (0 until count)
+                    .map { index ->
+                        async {
+                            gate.withPermit {
+                                val timeMs = durationMs * index / last
+                                withRetriever(context, uri) { retriever ->
+                                    thumbAt(retriever, timeMs)
+                                }
+                            }
+                        }
+                    }.awaitAll()
+                    .filterNotNull()
+            }
         }
+
+    /**
+     * One downscaled filmstrip frame. Some devices' retrievers return null from
+     * `getScaledFrameAtTime` for a short clip's key frame, so fall back to a
+     * full frame shrunk here.
+     */
+    private fun thumbAt(
+        retriever: MediaMetadataRetriever,
+        timeMs: Long,
+    ): Bitmap? {
+        val scaled =
+            retriever.getScaledFrameAtTime(
+                timeMs * MICROS_PER_MILLI,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                THUMB_WIDTH,
+                THUMB_HEIGHT,
+            )
+        if (scaled != null) return scaled
+        val frame =
+            retriever.getFrameAtTime(
+                timeMs * MICROS_PER_MILLI,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+            ) ?: return null
+        val longest = maxOf(frame.width, frame.height)
+        if (longest <= THUMB_WIDTH) return frame
+        val scale = THUMB_WIDTH.toFloat() / longest
+        val out =
+            Bitmap.createScaledBitmap(
+                frame,
+                (frame.width * scale).toInt().coerceAtLeast(1),
+                (frame.height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        if (out !== frame) frame.recycle()
+        return out
+    }
 
     private inline fun <T> withRetriever(
         context: Context,
@@ -85,6 +130,9 @@ object FrameExtract {
             retriever.release()
         }
     }
+
+    /** Retrievers decoding the filmstrip at once; each holds a full frame. */
+    private const val THUMB_PARALLELISM = 3
 
     private const val THUMB_WIDTH = 160
     private const val THUMB_HEIGHT = 160

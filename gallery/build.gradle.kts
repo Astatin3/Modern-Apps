@@ -24,6 +24,7 @@ dependencies {
     implementRoom(libs)
     implementation(project(":library:room"))
     implementation(project(":library:image"))
+    implementation(project(":library:media"))
     implementation(project(":library:log"))
     implementation(libs.kotlinx.coroutines.android)
 

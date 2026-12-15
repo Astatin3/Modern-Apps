@@ -47,6 +47,7 @@ import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.platform.FrameExtract
 import dev.astatin3.ma.gallery.platform.ItemUris
 import dev.astatin3.ma.gallery.platform.MotionClip
+import dev.astatin3.ma.gallery.platform.MotionClipTag
 import dev.astatin3.ma.gallery.platform.MotionPhotoProbe
 import dev.astatin3.ma.gallery.platform.PhotoEditor
 import kotlinx.coroutines.Dispatchers
@@ -95,32 +96,45 @@ fun EditorScreen(
     var saving by remember { mutableStateOf(false) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
-    // Classic XMP motion photos are Kind.STILL until the probe succeeds. The
+    // Classic XMP motion photos are Kind.STILL until the probe succeeds; the
     // probe's clip lives in the shared cache, so the viewer's earlier probe
-    // usually populated the file already.
+    // usually populated the file already. A clip-file motion photo (issue 0033)
+    // is already Kind.MOTION and its own file is the clip.
     var clip by remember(item.id) { mutableStateOf<MotionClip?>(null) }
     LaunchedEffect(item.id, painterOverride) {
         clip = null
-        if (painterOverride != null || item.kind != Kind.STILL || item.id.toLongOrNull() == null) {
-            return@LaunchedEffect
-        }
+        if (painterOverride != null) return@LaunchedEffect
         val uri = ItemUris.contentUri(item) ?: return@LaunchedEffect
-        clip = MotionPhotoProbe.probe(context, uri, item.sizeBytes)
+        clip =
+            when {
+                item.kind == Kind.MOTION -> MotionClipTag.clip(context, uri)
+                item.kind == Kind.STILL && item.id.toLongOrNull() != null ->
+                    MotionPhotoProbe.probe(context, uri, item.sizeBytes)
+                else -> null
+            }
     }
+    // A motion item has no still of its own: its first frame is the source the
+    // editor starts from, so the tools always have an image to work on.
+    val motionItem = item.kind == Kind.MOTION
     // The picked key frame becomes the editor's image; its time is kept for
     // the saved motion photo's presentation timestamp.
     var keyFrameMs by remember(item.id) { mutableStateOf<Long?>(null) }
     var keyFrame by remember(item.id) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(keyFrameMs, clip) {
+    LaunchedEffect(keyFrameMs, clip, motionItem) {
         val motion = clip ?: return@LaunchedEffect
-        val position = keyFrameMs ?: return@LaunchedEffect
-        keyFrame = FrameExtract.frameAt(context, Uri.fromFile(motion.cacheFile), position)
+        val position = keyFrameMs ?: if (motionItem) 0L else return@LaunchedEffect
+        keyFrame = FrameExtract.frameAt(context, motion.uri, position)
     }
     var frameSheetOpen by remember { mutableStateOf(false) }
 
     var previewSource by remember(item.id) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(item.id, painterOverride) {
-        previewSource = if (painterOverride != null) null else decodeImage(context, item, PREVIEW_MAX_EDGE)
+    LaunchedEffect(item.id, painterOverride, motionItem) {
+        previewSource =
+            if (painterOverride != null || motionItem) {
+                null
+            } else {
+                decodeImage(context, item, PREVIEW_MAX_EDGE)
+            }
     }
     var preview by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(
@@ -144,7 +158,7 @@ fun EditorScreen(
     val saveFailedMessage = stringResource(R.string.editor_save_failed)
     // Picking a key frame alone changes the saved still, so it is never an
     // identity edit even when every adjustment is untouched.
-    val canSave = !saving && (!adjustments.isIdentity || keyFrameMs != null)
+    val canSave = !saving && (!adjustments.isIdentity || keyFrameMs != null || motionItem)
     val onSave: () -> Unit = {
         val edit = adjustments
         if (canSave) {
@@ -328,15 +342,19 @@ private suspend fun saveEdit(
     keyFrameMs: Long?,
 ): Uri? =
     withContext(Dispatchers.IO) {
+        // A motion item is saved from its key frame (its first frame until the
+        // user picks another); a classic motion still keeps its own still when
+        // no frame was picked.
+        val position = keyFrameMs ?: if (item.kind == Kind.MOTION) 0L else null
         val frame =
-            if (clip != null && keyFrameMs != null) {
-                keyFrame ?: FrameExtract.frameAt(context, Uri.fromFile(clip.cacheFile), keyFrameMs)
+            if (clip != null && position != null) {
+                keyFrame ?: FrameExtract.frameAt(context, clip.uri, position)
             } else {
                 null
             }
         // Chosen a key frame but it cannot be decoded: fail rather than
         // silently save the original still instead.
-        if (clip != null && keyFrameMs != null && frame == null) return@withContext null
+        if (clip != null && position != null && frame == null) return@withContext null
         val decoded = if (frame == null) decodeImage(context, item, maxEdge = 0) else null
         val source = frame ?: decoded ?: return@withContext null
         val edited = PhotoEditor.edit(source, adjustments)

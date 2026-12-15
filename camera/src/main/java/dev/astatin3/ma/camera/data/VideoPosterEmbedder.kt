@@ -34,12 +34,17 @@ internal object VideoPosterEmbedder {
     private const val MIN_SCALE_DIMENSION = 1
 
     /** Embeds a poster into [file]; a file that already carries one is left alone. */
-    fun embed(file: File): Boolean {
+    fun embed(file: File, motionPhoto: Boolean = false): Boolean {
         if (!file.isFile) return false
         if (VideoPosterTag.read(file) != null) return true
         return runCatching {
             val poster = extractPoster(file) ?: return@runCatching false
-            val appended = VideoPosterTag.append(file, poster.jpeg, poster.rotationBaked)
+            val appended = VideoPosterTag.append(
+                file,
+                poster.jpeg,
+                poster.rotationBaked,
+                motionPhoto = motionPhoto,
+            )
             if (appended) {
                 Log.debug(TAG, "Embedded ${poster.jpeg.size}-byte poster in ${file.name}")
             } else {

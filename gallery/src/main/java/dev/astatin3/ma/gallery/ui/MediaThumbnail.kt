@@ -73,5 +73,23 @@ private fun rememberThumbnailModel(item: GalleryItem): Any? {
     return frame
 }
 
+/**
+ * The still of a motion clip: its own frame at the picked cover time, asked for
+ * through `videoFrameMillis` so the loader decodes one frame instead of reading
+ * the whole take.
+ */
+@Composable
+internal fun rememberMotionStillModel(item: GalleryItem): Any? {
+    val context = LocalContext.current
+    val uri = remember(item) { ItemUris.contentUri(item) } ?: return null
+    return remember(context, uri, item.coverMs) {
+        ImageRequest
+            .Builder(context)
+            .data(uri)
+            .videoFrameMillis(item.coverMs ?: FIRST_FRAME_MILLIS)
+            .build()
+    }
+}
+
 /** Contact sheet frame for a video that never had a cover picked. */
 private const val FIRST_FRAME_MILLIS = 0L

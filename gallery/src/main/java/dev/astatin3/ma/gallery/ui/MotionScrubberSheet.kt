@@ -90,7 +90,7 @@ internal fun MotionScrubberSheet(
     // DIALOG LOCAL EXCEPTION: the frame scrubber is page-local sub-state of the viewer, not a destination — it has no back-stack entry and dies with its page.
     val context = LocalContext.current
     val burst = item.kind == Kind.BURST && burstFrames.isNotEmpty()
-    val videoUri = clip?.cacheFile?.let(Uri::fromFile) ?: ItemUris.contentUri(item)
+    val videoUri = clip?.uri ?: ItemUris.contentUri(item)
     var durationMs by remember(item.id, clip) { mutableLongStateOf(clip?.durationMs ?: 0L) }
     LaunchedEffect(item.id, clip, burst) {
         if (!burst && durationMs <= 0) {

@@ -51,6 +51,21 @@ class VideoPosterTagTest {
     }
 
     @Test
+    fun `the motion photo flag round-trips and stays off by default`() {
+        tempVideo().withCleanup { file ->
+            assertTrue(VideoPosterTag.append(file, jpeg, rotationBaked = true, motionPhoto = true))
+            val poster = VideoPosterTag.read(file)
+            assertTrue(poster?.motionPhoto == true)
+            // The rotation flag shares the byte and must survive alongside it.
+            assertTrue(poster.rotationBaked)
+        }
+        tempVideo().withCleanup { file ->
+            assertTrue(VideoPosterTag.append(file, jpeg, rotationBaked = true))
+            assertFalse(VideoPosterTag.read(file)?.motionPhoto ?: true)
+        }
+    }
+
+    @Test
     fun `a file without a box has no poster`() {
         tempVideo().withCleanup { file ->
             assertNull(VideoPosterTag.read(file))

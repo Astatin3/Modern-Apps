@@ -40,11 +40,22 @@ object VideoPosterTag {
     /** Largest poster stored in the box; writers downscale before appending. */
     const val MAX_POSTER_BYTES = 48 * 1024
 
-    /** A poster read from, or about to be written to, a video file. */
-    data class Poster(val jpeg: ByteArray, val rotationBaked: Boolean)
+    /**
+     * A poster read from, or about to be written to, a video file.
+     *
+     * [motionPhoto] marks the clip as a Motion Photo payload: the camera writes
+     * its still-less motion takes with this flag, and the gallery reads it back
+     * to present the clip as a photo instead of a video.
+     */
+    data class Poster(
+        val jpeg: ByteArray,
+        val rotationBaked: Boolean,
+        val motionPhoto: Boolean = false,
+    )
 
     private const val BOX_VERSION = 1
     private const val FLAG_ROTATION_BAKED = 0x01
+    private const val FLAG_MOTION_PHOTO = 0x02
     private const val BOX_TYPE_UUID = 0x75756964 // 'uuid'
     private const val SIZE_FIELD_BYTES = 4
     private const val TYPE_FIELD_BYTES = 4
@@ -119,8 +130,13 @@ object VideoPosterTag {
      * the write fails; on failure the file is truncated back to its original
      * length.
      */
-    fun append(file: File, jpeg: ByteArray, rotationBaked: Boolean): Boolean {
-        val box = boxBytes(jpeg, rotationBaked) ?: return false
+    fun append(
+        file: File,
+        jpeg: ByteArray,
+        rotationBaked: Boolean,
+        motionPhoto: Boolean = false,
+    ): Boolean {
+        val box = boxBytes(jpeg, rotationBaked, motionPhoto) ?: return false
         if (!file.isFile) return false
         var originalLength = -1L
         return runCatching {
@@ -142,8 +158,13 @@ object VideoPosterTag {
      * resolver descriptor, a SAF document). Does not close the channel. On
      * failure the channel is truncated back to its original length.
      */
-    fun append(channel: FileChannel, jpeg: ByteArray, rotationBaked: Boolean): Boolean {
-        val box = boxBytes(jpeg, rotationBaked) ?: return false
+    fun append(
+        channel: FileChannel,
+        jpeg: ByteArray,
+        rotationBaked: Boolean,
+        motionPhoto: Boolean = false,
+    ): Boolean {
+        val box = boxBytes(jpeg, rotationBaked, motionPhoto) ?: return false
         val originalLength = runCatching { channel.size() }.getOrElse { return false }
         return runCatching {
             channel.position(originalLength)
@@ -224,19 +245,27 @@ object VideoPosterTag {
             return Poster(
                 jpeg = tail.copyOfRange(jpegStart, jpegStart + jpegLength),
                 rotationBaked = flags and FLAG_ROTATION_BAKED != 0,
+                motionPhoto = flags and FLAG_MOTION_PHOTO != 0,
             )
         }
         return null
     }
 
-    private fun boxBytes(jpeg: ByteArray, rotationBaked: Boolean): ByteArray? {
+    private fun boxBytes(
+        jpeg: ByteArray,
+        rotationBaked: Boolean,
+        motionPhoto: Boolean,
+    ): ByteArray? {
         if (jpeg.isEmpty() || jpeg.size > MAX_POSTER_BYTES) return null
         val box = ByteArray(FIXED_BYTES + jpeg.size)
         writeU32(box, BOX_SIZE_OFFSET, box.size)
         writeU32(box, BOX_TYPE_OFFSET, BOX_TYPE_UUID)
         BOX_UUID.copyInto(box, BOX_UUID_OFFSET)
         box[BOX_HEADER_BYTES] = BOX_VERSION.toByte()
-        box[BOX_FLAGS_OFFSET] = if (rotationBaked) FLAG_ROTATION_BAKED.toByte() else 0
+        box[BOX_FLAGS_OFFSET] = (
+            (if (rotationBaked) FLAG_ROTATION_BAKED else 0) or
+                (if (motionPhoto) FLAG_MOTION_PHOTO else 0)
+            ).toByte()
         writeU32(box, BOX_LENGTH_OFFSET, jpeg.size)
         jpeg.copyInto(box, FIXED_BYTES)
         return box
