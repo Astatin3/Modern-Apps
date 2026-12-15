@@ -14,20 +14,14 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * A classic XMP motion photo's clip, extracted into the app cache.
- *
- * [offsetBytes] is the source XMP's declared trailer length — the clip's byte
- * length, and the value the saved motion photo has to declare in turn.
- * [presentationTimestampUs] is the source XMP's presentation timestamp, kept so
- * an edit that keeps the original still can keep its timestamp too.
+ * A classic XMP motion photo's clip, extracted into the app cache for the
+ * editor's key-frame picker.
  */
 data class MotionClip(
     val cacheFile: File,
     val durationMs: Long,
     val width: Int,
     val height: Int,
-    val offsetBytes: Long = 0L,
-    val presentationTimestampUs: Long? = null,
 )
 
 /**
@@ -40,8 +34,8 @@ data class MotionClip(
  * copy, and the duration probe — runs on [Dispatchers.IO]; any failure returns
  * null so the caller stays on the still.
  *
- * Structured motion (a real `.mp4` next to a `.json`) is not probed here: its
- * clip already is a playable file.
+ * Structured motion (a real `.mp4` next to a `.json`) is not probed here: the
+ * viewer never plays a clip and the editor only extracts classic XMP trailers.
  */
 object MotionPhotoProbe {
     /**
@@ -76,7 +70,6 @@ object MotionPhotoProbe {
                     uri = uri,
                     offset = offset,
                     fileLength = fileLength,
-                    presentationTimestampUs = motionPhotoPresentationTimestampUs(xmp),
                 )
             }.getOrNull()
         }
@@ -113,7 +106,6 @@ object MotionPhotoProbe {
         uri: Uri,
         offset: Long,
         fileLength: Long,
-        presentationTimestampUs: Long?,
     ): MotionClip? {
         val total = fileLength.takeIf { it > 0 } ?: lengthOf(context, original)
         if (total <= 0) return null
@@ -121,7 +113,7 @@ object MotionPhotoProbe {
 
         val dir = File(context.cacheDir, CACHE_DIR).apply { mkdirs() }
         val out = File(dir, "${keyOf(uri, total)}.mp4")
-        if (out.exists() && out.length() > 0) return readClip(out, offset, presentationTimestampUs)
+        if (out.exists() && out.length() > 0) return readClip(out)
 
         // Copy to a temp file first so a cancelled run cannot leave a
         // truncated .mp4 that the cache check above would trust.
@@ -134,14 +126,10 @@ object MotionPhotoProbe {
             tmp.delete()
             return null
         }
-        return readClip(out, offset, presentationTimestampUs)
+        return readClip(out)
     }
 
-    private fun readClip(
-        file: File,
-        offset: Long,
-        presentationTimestampUs: Long?,
-    ): MotionClip? {
+    private fun readClip(file: File): MotionClip? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)
@@ -163,8 +151,6 @@ object MotionPhotoProbe {
                         .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                         ?.toIntOrNull()
                         ?: 0,
-                offsetBytes = offset,
-                presentationTimestampUs = presentationTimestampUs,
             )
         } catch (_: RuntimeException) {
             file.delete()
@@ -234,9 +220,7 @@ object MotionPhotoProbe {
  * XMP trailer length, or null when the packet is absent or not a motion photo.
  *
  * `GCamera:MicroVideo="1"` needs a `MicroVideoOffset`; the newer
- * `MotionPhoto="1"` form needs an offset attribute as well. Shared with the
- * assembler's round-trip test so the writer is proven against the exact parser
- * the reader uses.
+ * `MotionPhoto="1"` form needs an offset attribute as well.
  */
 internal fun motionPhotoClipOffset(xmp: String?): Long? {
     if (xmp.isNullOrEmpty()) return null
@@ -249,16 +233,6 @@ internal fun motionPhotoClipOffset(xmp: String?): Long? {
         )
     }
     return null
-}
-
-/**
- * Declared presentation timestamp in microseconds, or null when the source XMP
- * does not declare one. `-1` means unknown; the caller may pass it through.
- */
-internal fun motionPhotoPresentationTimestampUs(xmp: String?): Long? {
-    if (xmp.isNullOrEmpty()) return null
-    return attr(xmp, "MicroVideoPresentationTimestampUs")?.trim()?.toLongOrNull()
-        ?: attr(xmp, "MotionPhotoPresentationTimestampUs")?.trim()?.toLongOrNull()
 }
 
 private fun positiveLong(value: String?): Long? = value?.trim()?.toLongOrNull()?.takeIf { it > 0 }

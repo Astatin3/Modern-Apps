@@ -16,9 +16,9 @@ _Install: ./install gallery (dev by default)._
 - Library, folder and search tabs over local media, with All/Months/Years grouping
 - Filesystem folders, SAF source folders granted through a system folder picker, and manual user folders (create, rename, delete, add/remove items)
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
-- Full-screen pager viewer with muted motion-photo autoplay, long-press replay with audio, zoom, and iOS-style chrome (info, share, favorite, delete)
-- Key-frame scrubber bottom sheet for motion clips and bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
-- Non-destructive editor on every still (viewer overflow → Edit): free-aspect crop, rotate, horizontal flip and brightness/contrast/saturation, saved as a new JPEG in `DCIM/Gallery edits/`; classic XMP motion photos keep their clip — a key-frame picker chooses the still and the saved copy stays a motion photo
+- Full-screen pager viewer with zoom and iOS-style chrome (info, share, favorite, delete); motion photos show their still with a LIVE pill and never play in the viewer
+- Frame scrubber bottom sheet for bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
+- Non-destructive editor on every still (viewer overflow → Edit): free-aspect crop, rotate, horizontal flip and brightness/contrast/saturation, saved as a new JPEG in `DCIM/Gallery edits/`; classic XMP motion photos can pick a key frame from the clip in the editor, and saving always writes a regular photo
 - Open-with handling for images and videos: `ACTION_VIEW` intents open the requested item in the viewer as the stack root, so Back returns to the calling app
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
 - No network permission at all
@@ -30,9 +30,9 @@ _Install: ./install gallery (dev by default)._
 - `ViewMediaIntent.from` accepts only `ACTION_VIEW` with a `content`/`file` URI that is an image or video (or has no type); `mediaId` comes from numeric segments on `content://media/...`, otherwise the decoded last path segment matches item names once the snapshot loads. A VIEW launch resets the stack to `Viewer("all", id)` as the root (no `Gallery` beneath), so an id absent from the loaded snapshot stays on Gallery and the `"all"` viewer waits for the first snapshot (`isReady = !nav.isRefreshing`) rather than flashing empty
 - Previews cannot decode MediaStore ids, so every screen takes a `thumbnail` slot, and `ViewerScreen`/`ViewerPage` take a preview-only `painterOverride: Painter?`; production passes null. The previews use deterministic painters instead of real media
 - The photo editor keeps the source untouched: `EditorScreen` previews a downscaled `ImageDecoder` decode (EXIF orientation applied) and saves a fresh full-resolution JPEG through `EditExporter`. Rotation/flip/colour re-render off the main thread on every change, but the crop is only a source-rectangle draw, so the crop rectangle is expressed in the rotated/flipped image and changing it never re-encodes. `EditorScreen` also takes the preview-only `painterOverride` seam for `RouteScreenshotCoverage`
-- The motion scrubber sheet is gated by viewer-local state, so `MotionScrubberSheet` carries the `// DIALOG LOCAL EXCEPTION` marker and `docs/structure/exceptions.tsv` stays in sync
-- Classic XMP motion probing reads `ExifInterface.TAG_XMP` and slices the trailer on `Dispatchers.IO`; any probe failure silently leaves the still. It must not rely on `MediaStore.setRequireOriginal`: the viewer opens items through the file collection, where the rewritten `?requireOriginal=1` stream throws without `ACCESS_MEDIA_LOCATION`, so the probe picks whichever of the original/plain URI actually opens (the redacted stream still carries the XMP packet and the trailer). Classic motion is `Kind.STILL` until the probe succeeds, so a LIVE pill appears only after a successful probe, never from the file extension. Structured motion plays its existing `.mp4`
-- Motion editing keeps the clip, not just the still: `EditorScreen` probes the same classic XMP clip (`MotionPhotoProbe`) because `Route.Editor` stays a plain item id, a picked key frame becomes the edit's source and makes the edit non-identity even with no other adjustment, and saving writes a new motion photo through `EditExporter.saveMotion`/`MotionPhotoAssembler`. The packet goes right after SOI (a `Bitmap`-encoded JPEG has no Exif block) and declares `MicroVideoOffset` = the appended clip's byte length, so `domain.clipStart` finds the trailer again; the source file is never rewritten
+- The burst frame-scrubber sheet is gated by viewer-local state, so `MotionScrubberSheet` carries the `// DIALOG LOCAL EXCEPTION` marker and `docs/structure/exceptions.tsv` stays in sync
+- Classic XMP motion probing reads `ExifInterface.TAG_XMP` and slices the trailer on `Dispatchers.IO`; any probe failure silently leaves the still. It must not rely on `MediaStore.setRequireOriginal`: the viewer opens items through the file collection, where the rewritten `?requireOriginal=1` stream throws without `ACCESS_MEDIA_LOCATION`, so the probe picks whichever of the original/plain URI actually opens (the redacted stream still carries the XMP packet and the trailer). Classic motion is `Kind.STILL` until the probe succeeds, so a LIVE pill appears only after a successful probe, never from the file extension. Structured motion is labelled from `Kind.MOTION`. The viewer never plays a motion clip; playback is reserved for `Kind.VIDEO`
+- Motion editing uses the clip only for the key-frame picker: `EditorScreen` probes the same classic XMP clip (`MotionPhotoProbe`) because `Route.Editor` stays a plain item id, a picked key frame becomes the edit's source and makes the edit non-identity even with no other adjustment, and saving writes a plain JPEG through `EditExporter.save` like any other still — the clip is never appended, so an edited motion photo is a regular photo; the source file is never rewritten
 - Covers resolve sidecar > Room > default (`domain.coverMs` for motion, `clampCover` for bursts); `RootsRepository` applies the choice to every snapshot, so a Room fallback survives restart. `SidecarStore.writeCover` patches `<base>.json` for structured motion and `meta.json` for a SAF burst; classic XMP stills, MediaStore-folded bursts and folders without a writable SAF tree keep the choice in `ItemCoverEntity` (Room) and the messenger names the reason. A burst cover is a frame index, never `domain.coverMs`
 - A video/motion tile asks the loader for a **frame**: `MediaThumbnail` builds an `ImageRequest` with `videoFrameMillis` (the item's cover, first frame by default). A bare content URI for a video made the image decoder refuse it and the loader read the whole file into memory — a 1.07 GB take OOM'd the 268 MB heap (#0023); with the frame request the tile paints and the grid stops allocating per scroll. A first-frame request reads the video's own trailing poster box before decoding; when the file has none and the app can open it RW, the decoder appends the decoded frame so later reads need no retriever.
 - The editor's crop overlay reads the *down* position to pick a corner and reads `positionChange()` before `consume()` — `detectDragGestures` reports the post-slop position (tens of pixels off the handle the user aimed at) and a consumed change reports a zero delta, so either mistake silently turns the drag into a no-op. Its side margin (`EDGE_INSET`) keeps the handles out of the system back-gesture strip, which steals edge drags in gesture navigation.
@@ -61,16 +61,14 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/data/SidecarStore.kt — SAF sidecar reads and patched cover writes
 - dev/astatin3/ma/gallery/data/RootsRepository.kt — snapshot flow (MediaStore + metadata-only SAF walk) plus user-folder summaries and membership items
 - dev/astatin3/ma/gallery/data/FrameExporter.kt — publishes a scrubbed frame to `DCIM/Gallery frames/` via `MediaStore` `IS_PENDING`
-- dev/astatin3/ma/gallery/data/EditExporter.kt — publishes an edited JPEG (quality 92) or a motion photo copy (still + original clip) to `DCIM/Gallery edits/` via the same `IS_PENDING` dance
+- dev/astatin3/ma/gallery/data/EditExporter.kt — publishes an edited JPEG (quality 92, plain still — never a motion photo) to `DCIM/Gallery edits/` via the same `IS_PENDING` dance
 - gallery/schemas/dev.astatin3.ma.gallery.data.GalleryDatabase/1.json — exported Room v1 schema (reference; bump with the database version)
 ### platform/ — Android-backed media plumbing
 - dev/astatin3/ma/gallery/domain/EditAdjustments.kt — edit parameters + clamping/move maths
 - dev/astatin3/ma/gallery/platform/PhotoEditor.kt — rotate/flip → crop → colour pipeline
 - dev/astatin3/ma/gallery/data/EditExporter.kt — JPEG copy into `DCIM/Gallery edits/`
 - dev/astatin3/ma/gallery/ui/EditorScreen.kt — editor screen (crop overlay + controls)
-- dev/astatin3/ma/gallery/platform/MotionPhotoProbe.kt — classic XMP clip probe + trailer extraction into `cacheDir/motion/`
-- dev/astatin3/ma/gallery/platform/MotionPhotoAssembler.kt — fresh still JPEG + clip bytes → classic XMP motion photo (APP1 packet after SOI, declared trailer offset/lengths)
-- dev/astatin3/ma/gallery/platform/MotionClipPlayer.kt — media3 player surface, muted autoplay and long-press audio replay
+- dev/astatin3/ma/gallery/platform/MotionPhotoProbe.kt — classic XMP clip probe + trailer extraction into `cacheDir/motion/` for the viewer LIVE label and editor key-frame picker
 - dev/astatin3/ma/gallery/platform/BurstFrames.kt — ordered frame URIs for MediaStore and SAF bursts
 - dev/astatin3/ma/gallery/platform/FrameExtract.kt — off-main duration/frame/thumbnail reads
 - dev/astatin3/ma/gallery/platform/PhotoEditor.kt — rotate/flip → crop → colour-matrix edit of a decoded bitmap on `Dispatchers.Default`
@@ -96,14 +94,14 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/ui/FolderDetailScreen.kt — day-grouped folder items, optional add/remove
 - dev/astatin3/ma/gallery/ui/PickItemsScreen.kt — checkbox picker over the library
 - dev/astatin3/ma/gallery/ui/SearchScreen.kt — name/folder/date search results
-- dev/astatin3/ma/gallery/ui/ViewerScreen.kt — pager host, settled-page motion/burst resolution, chrome and scrubber state
-- dev/astatin3/ma/gallery/ui/ViewerPage.kt — one page: still/model painter seam, zoom, LIVE/duration pills, clip playback
+- dev/astatin3/ma/gallery/ui/ViewerScreen.kt — pager host, settled-page motion probe/burst frame resolution, chrome and scrubber state
+- dev/astatin3/ma/gallery/ui/ViewerPage.kt — one page: still/model painter seam, zoom, LIVE/duration pills, video playback
 - dev/astatin3/ma/gallery/ui/ViewerChrome.kt — overlay back/date/overflow and share/favorite/info/delete bars
-- dev/astatin3/ma/gallery/ui/EditorScreen.kt — still/motion editor screen: downscaled live preview, key-frame pick, full-res save, control bar wiring
+- dev/astatin3/ma/gallery/ui/EditorScreen.kt — editor screen: downscaled live preview, key-frame pick, full-res JPEG save, control bar wiring
 - dev/astatin3/ma/gallery/ui/EditorControls.kt — editor bottom bar (rotate/flip/adjust/crop/key-frame buttons and the three sliders)
 - dev/astatin3/ma/gallery/ui/EditorFrameSheet.kt — key-frame filmstrip: picks which clip frame becomes the still
 - dev/astatin3/ma/gallery/ui/EditorCropOverlay.kt — draggable free-aspect crop overlay and its fit/crop geometry
-- dev/astatin3/ma/gallery/ui/MotionScrubberSheet.kt — filmstrip, slider, set-cover/save-frame actions
+- dev/astatin3/ma/gallery/ui/MotionScrubberSheet.kt — burst filmstrip, slider, set-cover/save-frame actions
 - dev/astatin3/ma/gallery/ui/dialogs/ — create/rename/delete folder, remove-item, item-info and delete-item dialogs
 ### Screenshot previews
 - gallery/src/screenshotTest/kotlin/dev/astatin3/ma/gallery/ui/GalleryMetadataPreviews.kt — `1-gallery` … `15-editor` captures

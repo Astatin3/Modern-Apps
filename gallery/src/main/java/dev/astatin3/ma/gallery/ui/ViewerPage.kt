@@ -37,20 +37,21 @@ import com.vayunmathur.library.ui.zoomGestures
 import dev.astatin3.ma.gallery.R
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
-import dev.astatin3.ma.gallery.platform.MotionClipPlayer
 import dev.astatin3.ma.gallery.platform.VideoClipPlayer
 
 private val pillShape = RoundedCornerShape(4.dp)
 
 /**
- * One full-screen viewer page: the still or video poster, zoom/pan, motion or
- * video playback, and the kind pills.
+ * One full-screen viewer page: the still or video poster, zoom/pan, video
+ * playback, and the kind pills.
  *
  * A video page paints its cover through an [ImageRequest] with
  * `videoFrameMillis` (never the video URI as an image) and lays a
  * [VideoClipPlayer] over it, so the poster stays visible until the first
  * decoded frame. Video pages give the whole surface to playback and seeking,
- * so pinch-zoom is disabled there; stills and motion clips keep zoom/pan.
+ * so pinch-zoom is disabled there; stills and motion photos keep zoom/pan.
+ * A motion photo is painted as its still and labelled with the LIVE pill; its
+ * clip never plays in the viewer.
  *
  * [painterOverride] is the preview-only seam: when non-null the still is
  * painted from the given [Painter] instead of the item's document, because
@@ -63,7 +64,6 @@ internal fun ViewerPage(
     item: GalleryItem,
     stillModel: Any?,
     isMotion: Boolean,
-    motionUri: Uri?,
     videoUri: Uri?,
     isSettledPage: Boolean,
     painterOverride: Painter? = null,
@@ -124,13 +124,6 @@ internal fun ViewerPage(
                     contentDescription = item.name,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,
-                )
-            }
-            if (isMotion && motionUri != null && painterOverride == null) {
-                MotionClipPlayer(
-                    uri = motionUri,
-                    isSettledPage = isSettledPage,
-                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

@@ -30,7 +30,6 @@ import dev.astatin3.ma.gallery.data.FrameExporter
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.platform.BurstFrames
-import dev.astatin3.ma.gallery.platform.FrameExtract
 import dev.astatin3.ma.gallery.platform.ItemUris
 import dev.astatin3.ma.gallery.platform.MotionClip
 import dev.astatin3.ma.gallery.platform.MotionPhotoProbe
@@ -40,15 +39,15 @@ import kotlinx.coroutines.launch
  * Full-screen pager viewer over [items], opening at [startId].
  *
  * Chrome is drawn inside the black content because the design is full-bleed:
- * [AppScaffold] supplies insets but no bars. Motion clips are probed per
- * settled page; a failed probe silently leaves the still. Video pages resolve
- * their content URI so [ViewerPage] can paint the cover poster and play the
- * file. Burst frames resolve on IO, and [painterOverride] is the preview-only
- * painter seam.
+ * [AppScaffold] supplies insets but no bars. Classic XMP motion photos are
+ * probed per settled page for the LIVE label; their clip is never played.
+ * Video pages resolve their content URI so [ViewerPage] can paint the cover
+ * poster and play the file. Burst frames resolve on IO, and [painterOverride]
+ * is the preview-only painter seam.
  *
  * Cover writes are delegated to [onSetCover] because they touch shareable
- * state (sidecar or Room) owned by the navigation layer; saving a frame and
- * sharing stay local to the viewer.
+ * state (sidecar or Room) owned by the navigation layer; saving a burst frame
+ * and sharing stay local to the viewer.
  */
 @Composable
 fun ViewerScreen(
@@ -114,13 +113,6 @@ fun ViewerScreen(
     LaunchedEffect(pagerState.settledPage) { scrubberOpen = false }
 
     val isMotion = current?.kind == Kind.MOTION || clip != null
-    val motionUri =
-        when {
-            current == null || painterOverride != null -> null
-            current.kind == Kind.MOTION -> ItemUris.contentUri(current)
-            clip != null -> clip?.cacheFile?.let(Uri::fromFile)
-            else -> null
-        }
     val videoUri =
         when {
             current == null || painterOverride != null -> null
@@ -146,7 +138,6 @@ fun ViewerScreen(
                             ItemUris.contentUri(pageItem)
                         },
                     isMotion = onCurrentPage && isMotion,
-                    motionUri = if (onCurrentPage) motionUri else null,
                     videoUri = if (onCurrentPage) videoUri else null,
                     isSettledPage = pagerState.settledPage == page,
                     painterOverride = painterOverride,
@@ -156,11 +147,10 @@ fun ViewerScreen(
                 ViewerChrome(
                     item = current,
                     isFavorite = current.id in favorites,
-                    canScrub = current.kind == Kind.MOTION || current.kind == Kind.BURST || clip != null,
-                    // Classic XMP motion photos are Kind.STILL plus a probed
-                    // clip; the editor keeps the clip, so offer Edit for them
-                    // too. Video, bursts and structured motion own no still.
-                    onEdit = if (current.kind == Kind.STILL || clip != null) ({ onEdit(current.id) }) else null,
+                    canScrub = current.kind == Kind.BURST,
+                    // The editor opens for stills; motion photos are stills.
+                    // Video and bursts own no single editable still.
+                    onEdit = if (current.kind == Kind.STILL) ({ onEdit(current.id) }) else null,
                     onBack = onBack,
                     onShare = {
                         shareItem(context, messenger, current, burstFrames, burstCover)
@@ -182,7 +172,7 @@ fun ViewerScreen(
                     onSetCover = { value -> onSetCover(current, value) },
                     onSaveFrame = { value ->
                         scope.launch {
-                            val saved = saveFrame(context, current, value, clip, burstFrames)
+                            val saved = saveFrame(context, current, value, burstFrames)
                             messenger.show(
                                 context.getString(
                                     if (saved != null) R.string.frame_saved else R.string.frame_save_failed,
@@ -224,18 +214,10 @@ private suspend fun saveFrame(
     context: android.content.Context,
     item: GalleryItem,
     selection: Long,
-    clip: MotionClip?,
     burstFrames: List<Uri>,
 ): Uri? {
+    if (burstFrames.isEmpty()) return null
     val base = item.name.substringBeforeLast('.', item.name).ifEmpty { "frame" }
-    if (item.kind == Kind.BURST && burstFrames.isNotEmpty()) {
-        val index = selection.toInt().coerceIn(0, burstFrames.lastIndex)
-        return FrameExporter.copyFrame(context, burstFrames[index], "${base}_$index")
-    }
-    val source = clip?.cacheFile?.let(Uri::fromFile) ?: ItemUris.contentUri(item) ?: return null
-    return FrameExporter.saveFrame(
-        context = context,
-        bitmapSource = { FrameExtract.frameAt(context, source, selection) },
-        nameHint = "${base}_${selection}ms",
-    )
+    val index = selection.toInt().coerceIn(0, burstFrames.lastIndex)
+    return FrameExporter.copyFrame(context, burstFrames[index], "${base}_$index")
 }

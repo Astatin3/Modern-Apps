@@ -47,7 +47,7 @@ import kotlin.time.Instant
  * app bar, so a top/bottom bar would shrink the image. Gradients keep the white
  * controls readable over both bright and dark photos.
  *
- * [canScrub] hides the frame-scrubber entry for items with no clip to scrub.
+ * [canScrub] hides the frame-scrubber entry for items with no burst to scrub.
  * [onEdit] is null for kinds the editor cannot open; a non-null callback adds
  * the Edit entry to the overflow menu.
  */

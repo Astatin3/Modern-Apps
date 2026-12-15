@@ -52,7 +52,6 @@ import dev.astatin3.ma.gallery.platform.PhotoEditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 /** Longest preview edge; full-resolution work only happens when saving. */
@@ -60,9 +59,6 @@ private const val PREVIEW_MAX_EDGE = 1024
 
 /** Side margin that keeps crop handles out of the system back-gesture strip. */
 private val EDGE_INSET = 32.dp
-
-/** Microseconds per millisecond, for the motion photo's XMP timestamp. */
-private const val MICROS_PER_MILLI = 1000L
 
 /**
  * Non-destructive editor for one still [item]: rotate, flip, free-aspect crop
@@ -74,10 +70,9 @@ private const val MICROS_PER_MILLI = 1000L
  * bitmap. Saving decodes the full-resolution original, applies [adjustments]
  * and hands the result to [EditExporter]; the source is never modified.
  *
- * A classic XMP motion photo (a still whose probe finds a clip) also keeps the
- * clip: the Key frame control picks a frame from the clip as the still, and
- * saving appends the original clip to the edited JPEG with a fresh XMP packet,
- * so the result stays a motion photo. Plain stills save exactly as before.
+ * A classic XMP motion photo (a still whose probe finds a clip) shows a Key
+ * frame control that picks a frame from the clip as the edit's source. The clip
+ * is never written to the output: saving always produces a plain JPEG.
  *
  * [painterOverride] is the preview-only seam, matching the viewer's: Layoutlib
  * cannot decode MediaStore ids, so previews pass a deterministic painter and
@@ -320,9 +315,9 @@ private suspend fun decodeImage(
 
 /**
  * Full-resolution edit and export; recycles only the bitmaps it decoded or
- * created. A motion photo's original clip is appended to the edited still; the
- * still is the picked key frame (or the source still when none was picked) and
- * the presentation timestamp follows the same choice.
+ * created. The still is the picked key frame (or the source still when none was
+ * picked); the motion clip is only read, never appended, so every save is a
+ * plain JPEG like any other photo edit.
  */
 private suspend fun saveEdit(
     context: Context,
@@ -339,39 +334,15 @@ private suspend fun saveEdit(
             } else {
                 null
             }
-        // Chosen a key frame but it cannot be decoded: fail rather than save
-        // the original still under a timestamp that claims otherwise.
+        // Chosen a key frame but it cannot be decoded: fail rather than
+        // silently save the original still instead.
         if (clip != null && keyFrameMs != null && frame == null) return@withContext null
         val decoded = if (frame == null) decodeImage(context, item, maxEdge = 0) else null
         val source = frame ?: decoded ?: return@withContext null
         val edited = PhotoEditor.edit(source, adjustments)
-        val saved =
-            if (clip != null) {
-                val jpeg = edited.toJpeg()
-                val clipBytes = clip.cacheFile.readBytes()
-                if (jpeg == null) {
-                    null
-                } else {
-                    EditExporter.saveMotion(
-                        context = context,
-                        stillJpeg = jpeg,
-                        clip = clipBytes,
-                        presentationTimestampUs =
-                            keyFrameMs?.let { it * MICROS_PER_MILLI } ?: clip.presentationTimestampUs ?: -1L,
-                        item = item,
-                    )
-                }
-            } else {
-                EditExporter.save(context, edited, item)
-            }
+        val saved = EditExporter.save(context, edited, item)
         edited.recycle()
         decoded?.recycle()
         if (frame != null && frame !== keyFrame) frame.recycle()
         saved
-    }
-
-/** Encodes [this] as a JPEG at [EditExporter.JPEG_QUALITY], or null when encoding fails. */
-private fun Bitmap.toJpeg(): ByteArray? =
-    ByteArrayOutputStream().use { out ->
-        if (compress(Bitmap.CompressFormat.JPEG, EditExporter.JPEG_QUALITY, out)) out.toByteArray() else null
     }

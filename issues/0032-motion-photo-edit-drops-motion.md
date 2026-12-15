@@ -1,4 +1,4 @@
-# 0032 — Editing a motion photo drops its motion, and the still cannot be re-chosen
+# 0032 — Motion photos stay still in the viewer and edits save a regular JPEG with a chosen key frame
 
 Status: fixed
 Area: gallery
@@ -6,53 +6,52 @@ Commit: d3117b1999
 
 ## Symptom
 
-A motion photo could not be edited as a motion photo. The editor's only save wrote a plain JPEG copy,
-so the result lost the clip and the LIVE badge, and nothing let a user choose which clip frame the
-photo shows.
+A motion photo played in the gallery viewer, and editing one either could not choose which clip
+frame the photo shows or tried to keep the clip in the saved copy. The policy is now stills-only:
+the gallery never plays motion, and an edited motion photo is a regular photo.
 
 ## Expected
 
-Editing a motion photo keeps it a motion photo (still + clip, tone-mapped by the same XMP container),
-and the still can be any frame of the clip.
+A motion photo shows its still with the LIVE pill in the viewer, with no playback surface and no
+motion frame-scrubber entry. Editing a motion photo lets the user pick any clip frame as the still,
+and Save writes a plain JPEG like any ordinary photo edit.
 
 ## Actual
 
-`EditExporter.save` always encoded one bitmap into `DCIM/Gallery edits/` with no trailer and no XMP;
-the viewer's Edit entry was gated to `Kind.STILL`, which does include classic motion photos, so the
-loss was silent — the edited copy simply stopped being a motion photo.
+The viewer paints motion photos as stills with the LIVE pill and never starts playback; the frame
+scrubber remains only for bursts (`Kind.BURST`). Overflow -> Edit -> Key frame picks a frame from
+the classic XMP clip, and Save writes a regular JPEG in `DCIM/Gallery edits/` with no appended MP4
+and no XMP motion packet.
 
 ## Repro
 
-1. Open a classic motion photo in `dev.astatin3.ma.gallery` (viewer shows LIVE).
-2. Overflow -> Edit -> rotate -> Save.
-3. Pull `DCIM/Gallery edits/IMG_*_edit.jpg`: no appended MP4, no `GCamera:MicroVideoOffset`.
+1. Open a classic XMP motion photo in `dev.astatin3.ma.gallery`: the viewer shows the still and
+   LIVE pill, with no playback surface and no frame-scrubber overflow entry.
+2. Overflow -> Edit -> Key frame -> pick a non-first frame -> Save.
+3. Pull `DCIM/Gallery edits/IMG_*_edit.jpg`: `ffprobe` finds no video stream and the file ends at
+   the JPEG's EOI, with no `GCamera:MicroVideoOffset`.
 
 ## Evidence
 
-Before the fix the saved file ended at the JPEG's EOI: `ffprobe` found no video stream and the probe
-returned null, while the source file still declared a 2976361-byte trailer at offset 2976361.
-
-The assembler's first device run also exposed a self-inflicted bug: the XMP packet was copied at
-segment offset 2 instead of after the 2-byte length field, so the APP1 length covered the namespace
-string and the "still" was not a decodable JPEG. `MotionPhotoAssemblerTest` now asserts the length
-field, the namespace position and the xpacket terminator.
+The saved edit is a plain JPEG; the source file still has its trailer and is never rewritten.
+Classic XMP motion photos are `Kind.STILL` until `MotionPhotoProbe` succeeds, which drives the LIVE
+label; the editor probes the same clip for `EditorFrameSheet` and `FrameExtract`.
 
 ## Fix
 
-`d3117b1999`:
+The current gallery keeps the key-frame picker but treats the clip as editor-only input:
 
-- `MotionPhotoAssembler` builds the still + clip file: XMP APP1 right after SOI (a `Bitmap` JPEG has
-  no Exif), `MicroVideoOffset` = appended clip length, `Container:Directory` primary length covering
-  the JPEG and the packet (iterated to a fixed point because the packet is part of the length it
-  declares), written in the shape `MotionPhotoProbe` parses.
-- `EditExporter.saveMotion` shares the `IS_PENDING` publish; the source item is never written.
-- `EditorControls` gains a `Key frame` button for motion items; `EditorFrameSheet` shows 12 frames
+- `EditorControls` has a `Key frame` button for motion items; `EditorFrameSheet` shows 12 frames
   from `FrameExtract`, and the picked frame becomes the edit source, so crop/rotate/adjust apply to
-  it. Its time becomes `MicroVideoPresentationTimestampUs` (source value, else `-1`).
-- `MotionPhotoProbe` exposes the declared offset and timestamp on `MotionClip`.
+  it. A picked key frame makes the edit non-identity even with no other adjustment.
+- Save always goes through `EditExporter.save` as a plain JPEG; the motion clip is never appended,
+  so an edited motion photo is a regular photo.
+- The viewer never mounts a motion player and offers the frame scrubber only for `Kind.BURST`; the
+  `LIVE` pill still labels motion photos.
+- `MotionPhotoAssembler`, `MotionPhotoAssemblerTest`, `MotionClipPlayer` and `EditExporter.saveMotion`
+  are gone; `MotionPhotoProbe` keeps only the clip extraction the viewer label and key-frame picker
+  need.
 
-Verified on `36b33e7b` (release install): key frame at 0.904 s, rotate right, save -> 3292523-byte
-file, primary length 316162 = trailer start, offset 2976361 = clip length, clip hash identical to the
-original, `ffprobe` 19 frames / 1280x960 / 2.714 s, still PSNR y 39.9 against the reference frame
-rotated 90 degrees (y 27.0 against the first frame), LIVE pill on the new item, source hash and mtime
-unchanged.
+Verified on `36b33e7b` (release install): opening motion photo `1000002686` shows the still and LIVE
+with no playback, tapping the still starts nothing, and Edit -> Key frame -> non-first frame -> Save
+produces a plain JPEG with no video stream and a still matching the picked frame.
