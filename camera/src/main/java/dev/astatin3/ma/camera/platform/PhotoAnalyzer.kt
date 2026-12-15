@@ -11,7 +11,6 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.domain.PlaneView
-import dev.astatin3.ma.camera.platform.camera2.toBitmapFromPlanes
 
 /**
  * Combined PHOTO-stream analyzer. The ImageAnalysis use case can only host one analyzer, so this
@@ -87,21 +86,13 @@ class PhotoAnalyzer(
         val nowMs = SystemClock.elapsedRealtime()
         if (onMotionFrame != null && nowMs - lastMotionAtMs >= MOTION_FRAME_INTERVAL_MS) {
             lastMotionAtMs = nowMs
-            try {
-                val bmp = frame.toBitmapFromPlanes()
-                if (bmp != null) {
-                    try {
-                        onMotionFrame.invoke(bmp, frame.timestampNs, frame.rotationDegrees)
-                    } catch (e: IllegalStateException) {
-                        Log.error("PhotoAnalyzer", "onMotionFrame emit threw", e)
-                    } catch (e: IllegalArgumentException) {
-                        Log.error("PhotoAnalyzer", "onMotionFrame emit threw", e)
-                    }
-                }
-            } catch (e: IllegalStateException) {
-                Log.error("PhotoAnalyzer", "toBitmapFromPlanes threw", e)
-            } catch (e: IllegalArgumentException) {
-                Log.error("PhotoAnalyzer", "toBitmapFromPlanes threw", e)
+            // Planes are copied here (bulk, sub-millisecond) and converted on
+            // [MotionFrameCopy]'s worker: converting a 1.2 MP frame on this
+            // thread held it for most of every slot and starved the other
+            // consumers, which is why the Motion-Photo ring only collected a
+            // few frames per shot.
+            MotionFrameCopy.submit(frame) { bitmap, timestampNs, rotationDegrees ->
+                onMotionFrame.invoke(bitmap, timestampNs, rotationDegrees)
             }
         }
         if (decodeQr && nowMs - lastDecodeAtMs >= QR_DECODE_INTERVAL_MS) {

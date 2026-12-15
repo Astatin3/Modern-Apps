@@ -60,6 +60,10 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - `.maml` model assets ship uncompressed (`noCompress`) — never compress them
 - Capture rotation is one decision in `domain/CaptureRotation.kt` (sensor orientation from characteristics + physical display rotation + facing), consumed by stills (`StillCapturePlanner`), analysis frames, and video/slo-mo/Motion-Photo muxer hints. The activity is portrait-locked, so the window display rotation is always 0 and must never orient captures: the physical quadrant comes from the `OrientationEventListener` (fed to sessions via `CameraViewModel.setCaptureDisplayRotationDegrees`); preview sizing/metering keep the window rotation. The live preview's *display* rotates in its view layer with that same physical quadrant (`ui/DeviceRotation.previewRotationForOrientation` + `previewCoverScale`, applied in `CameraPreviewSurface`), as do the ZoomBar numbers and the config-row icons — glyph/display rotation only, never a second capture rotation. Metadata convention: JPEG/JPEG_R keep sensor pixels + EXIF orientation (flip-carrying for mirrored raw front pixels), AVIF bakes rotation/mirror into pixels with EXIF Normal and no `irot`, MP4 carries only the muxer orientation hint, night/pano RGB outputs bake pixels upright. No DNG writer is wired (`DngMetadata` only assembles requirements)
 
+- Motion-Photo frames: `PhotoAnalyzer` copies a frame's planes on the analysis thread (bulk row reads, padded rows tolerated) and converts them to ARGB on `MotionFrameCopy`'s single worker, dropping a frame when one is already converting. Converting inline held the analysis thread for most of every frame slot, the drop gate then starved the stream, and the shot saved as a plain still with only a handful of clip frames. The saved clip's fps follows the frames' actual spacing, so a ring shorter than ~2 s produces a proportionally short clip even with a 3 s setting.
+- The Motion-Photo XMP (`PanoXmp.injectXmp`) goes **after** the camera's Exif APP1, never before it: AndroidX `ExifInterface.getAttribute(TAG_XMP)` reads the XMP segment that follows Exif, so an XMP inserted straight after SOI is invisible to readers (the gallery's probe then treats a valid motion photo as a still). A stale XMP segment is replaced, not duplicated.
+- Live QR/barcode scanning runs without ZXing `TRY_HARDER` (it scans every row of the 1D readers and costs about a full core at the 250 ms cadence) and excludes PDF417 (its detector alone was about a third of a core); QR, Aztec, DataMatrix and the retail 1D formats stay.
+
 ## Key files
 ### Root — entry + navigation
 - dev/astatin3/ma/camera/MainActivity.kt
@@ -128,6 +132,7 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/platform/BokehAnalyzer.kt
 - dev/astatin3/ma/camera/platform/PhotoAnalyzer.kt
 - dev/astatin3/ma/camera/platform/MotionPhotoEncoder.kt
+- dev/astatin3/ma/camera/platform/MotionFrameCopy.kt
 - dev/astatin3/ma/camera/platform/VideoProcessor.kt
 - dev/astatin3/ma/camera/platform/CodecSupport.kt
 ### platform/camera2/ — Camera2 driver

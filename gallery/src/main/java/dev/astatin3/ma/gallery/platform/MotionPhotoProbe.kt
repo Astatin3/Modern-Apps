@@ -49,11 +49,37 @@ object MotionPhotoProbe {
         withContext(Dispatchers.IO) {
             runCatching {
                 val resolver = context.contentResolver
-                val original = MediaStore.setRequireOriginal(uri)
-                val offset = motionOffset(readXmp(resolver, original)) ?: return@runCatching null
-                extractClip(context, resolver, original, uri, offset, fileLength)
+                // The viewer opens items through the generic file collection
+                // (content://media/external/file/<id>). setRequireOriginal only
+                // rewrites the URI to ?requireOriginal=1 and the *open* then
+                // throws UnsupportedOperationException without
+                // ACCESS_MEDIA_LOCATION, so pick whichever form actually opens:
+                // the redacted stream still carries the XMP packet and the
+                // appended clip (only GPS is redacted).
+                val original = runCatching { MediaStore.setRequireOriginal(uri) }.getOrDefault(uri)
+                val source = readableUri(resolver, original, uri) ?: return@runCatching null
+                val offset = motionOffset(readXmp(resolver, source)) ?: return@runCatching null
+                extractClip(context, resolver, source, uri, offset, fileLength)
             }.getOrNull()
         }
+
+    /** [preferred] when the resolver can open it, else [fallback], else null. */
+    private fun readableUri(
+        resolver: ContentResolver,
+        preferred: Uri,
+        fallback: Uri,
+    ): Uri? =
+        when {
+            opens(resolver, preferred) -> preferred
+            opens(resolver, fallback) -> fallback
+            else -> null
+        }
+
+    private fun opens(
+        resolver: ContentResolver,
+        uri: Uri,
+    ): Boolean =
+        runCatching { resolver.openFileDescriptor(uri, "r")?.close() }.isSuccess
 
     private fun readXmp(
         resolver: ContentResolver,

@@ -33,9 +33,11 @@ internal const val QR_SCAN_INTERVAL_MS = 250L
 internal val QR_BARCODE_FORMATS: List<BarcodeFormat> =
     listOf(
         BarcodeFormat.QR_CODE,
+        // No PDF417: its detector is the most expensive of the set (about a
+        // third of a core at this cadence on a 640x480 frame) and phone-camera
+        // scanning means QR and the retail 1D codes, not shipping labels.
         BarcodeFormat.AZTEC,
         BarcodeFormat.DATA_MATRIX,
-        BarcodeFormat.PDF_417,
         BarcodeFormat.EAN_13,
         BarcodeFormat.EAN_8,
         BarcodeFormat.UPC_A,
@@ -78,10 +80,15 @@ class QrBarcodeScanner(
 ) {
     private val reader =
         MultiFormatReader().apply {
+            // No TRY_HARDER: it makes the 1D readers scan every row of the
+            // frame (and the 2D readers retry variants) per attempt, which
+            // held this thread at a full core at the 250 ms cadence and
+            // starved every other analysis consumer — the Motion-Photo ring
+            // got 4 frames per shot. Normal binarization still reads the
+            // codes the unit tests render, upright and quarter-turned.
             setHints(
                 mapOf(
                     DecodeHintType.POSSIBLE_FORMATS to QR_BARCODE_FORMATS,
-                    DecodeHintType.TRY_HARDER to true,
                     DecodeHintType.ALSO_INVERTED to true,
                 ),
             )

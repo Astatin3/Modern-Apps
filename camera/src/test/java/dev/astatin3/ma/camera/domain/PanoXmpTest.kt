@@ -92,6 +92,44 @@ class PanoXmpTest {
         assertEquals(expected, actual)
     }
 
+    /** Builds `SOI + segment(marker, payload) + tail` for placement tests. */
+    private fun segment(
+        marker: Int,
+        payload: ByteArray,
+    ): ByteArray {
+        val len = payload.size + 2
+        return byteArrayOf(0xFF.toByte(), marker.toByte(), (len shr 8).toByte(), len.toByte()) + payload
+    }
+
+    private fun withSegments(vararg segments: ByteArray): ByteArray {
+        val body = segments.fold(ByteArray(0)) { acc, seg -> acc + seg }
+        val tail = byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0x00, 0x02)
+        return byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + body + tail
+    }
+
+    @Test fun injectFollowsTheExifSegment() {
+        val jfif = segment(0xE0, "JFIF\u0000".toByteArray())
+        val exif = segment(0xE1, "Exif\u0000\u0000MM".toByteArray(Charsets.ISO_8859_1))
+        val jpeg = withSegments(jfif, exif)
+        val out = PanoXmp.injectXmp(jpeg, "<x/>")
+        val text = out.toString(Charsets.ISO_8859_1)
+        val exifAt = text.indexOf("Exif\u0000\u0000MM")
+        val xmpAt = text.indexOf("http://ns.adobe.com/xap/1.0/")
+        assertTrue(exifAt >= 0, "Exif segment must survive")
+        assertTrue(xmpAt > exifAt, "XMP must follow Exif: exif=$exifAt xmp=$xmpAt")
+        assertTrue(text.contains("JFIF"), "JFIF must survive")
+        assertTrue(text.endsWith("\u00FF\u00DA\u0000\u0002"), "tail must be preserved")
+    }
+
+    @Test fun injectReplacesAnExistingXmpSegment() {
+        val stale = segment(0xE1, ("http://ns.adobe.com/xap/1.0/\u0000<old/>").toByteArray(Charsets.ISO_8859_1))
+        val jpeg = withSegments(stale)
+        val out = PanoXmp.injectXmp(jpeg, "<new/>")
+        val text = out.toString(Charsets.ISO_8859_1)
+        assertTrue(text.indexOf("<old/>") < 0, "stale XMP must be dropped")
+        assertEquals(1, text.split("http://ns.adobe.com/xap/1.0/").size - 1, "exactly one XMP segment")
+    }
+
     @Test fun nonJpegReturnedUnchanged() {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
         assertTrue(PanoXmp.injectXmp(png, "<x/>").contentEquals(png))
