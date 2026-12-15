@@ -18,20 +18,24 @@ _Install: ./install gallery (dev by default)._
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
 - Full-screen pager viewer with muted motion-photo autoplay, long-press replay with audio, zoom, and iOS-style chrome (info, share, favorite, delete)
 - Key-frame scrubber bottom sheet for motion clips and bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
+- Non-destructive editor on every still (viewer overflow → Edit): free-aspect crop, rotate, horizontal flip and brightness/contrast/saturation, saved as a new JPEG in `DCIM/Gallery edits/`; the source is never rewritten
+- Non-destructive photo editor for stills from the viewer: rotate, flip, free-aspect crop and brightness/contrast/saturation, saved as a JPEG copy to `DCIM/Gallery edits/`
 - Open-with handling for images and videos: `ACTION_VIEW` intents open the requested item in the viewer as the stack root, so Back returns to the calling app
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
 - No network permission at all
 **Architecture / data-flow:** `MainActivity` → `Navigation` (`Route.Gallery` plus detail/dialog leaves) → `ui/GalleryTabsScreen` (tab state + `AppScaffold`) → `ui/LibraryScreen` / `ui/FoldersScreen` / `ui/SearchScreen`. `Navigation` owns `RootsRepository.snapshots`, `GalleryPrefs.grouping`/`favorites`, the SAF grant set (`SourceGrants` plus the folder picker) and the user-folder repository calls; the tab screens are stateless and take snapshot data plus callbacks. `RootsRepository` combines MediaStore with a metadata-only SAF walk into one `GallerySnapshot` of folders, items and user folders, and applies the resolved cover to every item. Folder detail screens own their `AppScaffold`; dialogs are `DialogPage` routes with composables under `ui/dialogs/`. Item taps open `Route.Viewer(scope, startId)`, which resolves its item list from the snapshot (or `userFolderItems` for user-folder scopes) and runs the pager under `FullscreenPage()`. Viewer-local actions live in `ViewerActions`; the motion scrubber is page-local sub-state, not a route.
-**Routes:** `Gallery` (shell; tabs are internal state) and `FolderDetail(path)`, `UserFolderDetail(id)`, `PickItems(folderId)`, `CreateFolder`, `RenameFolder(id)`, `DeleteFolder(id)`, `RemoveItem(folderId, itemId)`, `Viewer(scope, startId)`, `ItemInfo(id)`, `DeleteItem(id)`. Viewer `scope` is `all`, `folder:<path>` or `user:<id>` and resolves the same list for the pager and for delete.
+**Routes:** `Gallery` (shell; tabs are internal state) and `FolderDetail(path)`, `UserFolderDetail(id)`, `PickItems(folderId)`, `CreateFolder`, `RenameFolder(id)`, `DeleteFolder(id)`, `RemoveItem(folderId, itemId)`, `Viewer(scope, startId)`, `Editor(itemId)`, `ItemInfo(id)`, `DeleteItem(id)`. Viewer `scope` is `all`, `folder:<path>` or `user:<id>` and resolves the same list for the pager and for delete.
 **Entry points + reading order:** `Route` → `MainActivity.kt` → `Navigation.kt` → `ui/GalleryTabsScreen.kt` → `ui/LibraryScreen.kt`. `MainActivity` validates incoming `ACTION_VIEW` intents into a `ViewMediaRequest` (`intents/ViewMediaIntent.kt`), re-parses them in `onNewIntent`, and passes that state to `Navigation`.
 **Gotchas:**
 - Tabs are internal `GalleryTab` state, not nav routes; every `Route` leaf needs a matching `@Preview` capture (`RouteScreenshotCoverage`)
 - `ViewMediaIntent.from` accepts only `ACTION_VIEW` with a `content`/`file` URI that is an image or video (or has no type); `mediaId` comes from numeric segments on `content://media/...`, otherwise the decoded last path segment matches item names once the snapshot loads. A VIEW launch resets the stack to `Viewer("all", id)` as the root (no `Gallery` beneath), so an id absent from the loaded snapshot stays on Gallery and the `"all"` viewer waits for the first snapshot (`isReady = !nav.isRefreshing`) rather than flashing empty
 - Previews cannot decode MediaStore ids, so every screen takes a `thumbnail` slot, and `ViewerScreen`/`ViewerPage` take a preview-only `painterOverride: Painter?`; production passes null. The previews use deterministic painters instead of real media
+- The photo editor keeps the source untouched: `EditorScreen` previews a downscaled `ImageDecoder` decode (EXIF orientation applied) and saves a fresh full-resolution JPEG through `EditExporter`. Rotation/flip/colour re-render off the main thread on every change, but the crop is only a source-rectangle draw, so the crop rectangle is expressed in the rotated/flipped image and changing it never re-encodes. `EditorScreen` also takes the preview-only `painterOverride` seam for `RouteScreenshotCoverage`
 - The motion scrubber sheet is gated by viewer-local state, so `MotionScrubberSheet` carries the `// DIALOG LOCAL EXCEPTION` marker and `docs/structure/exceptions.tsv` stays in sync
 - Classic XMP motion probing reads `ExifInterface.TAG_XMP` and slices the trailer on `Dispatchers.IO`; any probe failure silently leaves the still. It must not rely on `MediaStore.setRequireOriginal`: the viewer opens items through the file collection, where the rewritten `?requireOriginal=1` stream throws without `ACCESS_MEDIA_LOCATION`, so the probe picks whichever of the original/plain URI actually opens (the redacted stream still carries the XMP packet and the trailer). Classic motion is `Kind.STILL` until the probe succeeds, so a LIVE pill appears only after a successful probe, never from the file extension. Structured motion plays its existing `.mp4`
 - Covers resolve sidecar > Room > default (`domain.coverMs` for motion, `clampCover` for bursts); `RootsRepository` applies the choice to every snapshot, so a Room fallback survives restart. `SidecarStore.writeCover` patches `<base>.json` for structured motion and `meta.json` for a SAF burst; classic XMP stills, MediaStore-folded bursts and folders without a writable SAF tree keep the choice in `ItemCoverEntity` (Room) and the messenger names the reason. A burst cover is a frame index, never `domain.coverMs`
 - A video/motion tile asks the loader for a **frame**: `MediaThumbnail` builds an `ImageRequest` with `videoFrameMillis` (the item's cover, first frame by default). A bare content URI for a video made the image decoder refuse it and the loader read the whole file into memory — a 1.07 GB take OOM'd the 268 MB heap (#0023); with the frame request the tile paints and the grid stops allocating per scroll. A first-frame request reads the video's own trailing poster box before decoding; when the file has none and the app can open it RW, the decoder appends the decoded frame so later reads need no retriever.
+- The editor's crop overlay reads the *down* position to pick a corner and reads `positionChange()` before `consume()` — `detectDragGestures` reports the post-slop position (tens of pixels off the handle the user aimed at) and a consumed change reports a zero delta, so either mistake silently turns the drag into a no-op. Its side margin (`EDGE_INSET`) keeps the handles out of the system back-gesture strip, which steals edge drags in gesture navigation.
 - Filmstrip thumbnails decode on `Dispatchers.IO` and stay in one per-item cache capped at `MotionScrubberSheet.THUMB_COUNT` (16); deleting a burst removes the directory's frames and `meta.json`, a MediaStore item goes through `createDeleteRequest`, and a user-folder viewer only drops membership
 - Previews are numbered with two digits (`Preview01Gallery` … `Preview14MotionScrubber`) because the metadata collector sorts rendered file names, so unpadded `Preview10…` would sort before `Preview1…`
 - `FORMAT.md` is the authoritative on-disk format spec (`mgal` v1); check it before adding media parsing
@@ -57,12 +61,18 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/data/SidecarStore.kt — SAF sidecar reads and patched cover writes
 - dev/astatin3/ma/gallery/data/RootsRepository.kt — snapshot flow (MediaStore + metadata-only SAF walk) plus user-folder summaries and membership items
 - dev/astatin3/ma/gallery/data/FrameExporter.kt — publishes a scrubbed frame to `DCIM/Gallery frames/` via `MediaStore` `IS_PENDING`
+- dev/astatin3/ma/gallery/data/EditExporter.kt — publishes an edited JPEG (quality 92) to `DCIM/Gallery edits/` via the same `IS_PENDING` dance
 - gallery/schemas/dev.astatin3.ma.gallery.data.GalleryDatabase/1.json — exported Room v1 schema (reference; bump with the database version)
 ### platform/ — Android-backed media plumbing
+- dev/astatin3/ma/gallery/domain/EditAdjustments.kt — edit parameters + clamping/move maths
+- dev/astatin3/ma/gallery/platform/PhotoEditor.kt — rotate/flip → crop → colour pipeline
+- dev/astatin3/ma/gallery/data/EditExporter.kt — JPEG copy into `DCIM/Gallery edits/`
+- dev/astatin3/ma/gallery/ui/EditorScreen.kt — editor screen (crop overlay + controls)
 - dev/astatin3/ma/gallery/platform/MotionPhotoProbe.kt — classic XMP clip probe + trailer extraction into `cacheDir/motion/`
 - dev/astatin3/ma/gallery/platform/MotionClipPlayer.kt — media3 player surface, muted autoplay and long-press audio replay
 - dev/astatin3/ma/gallery/platform/BurstFrames.kt — ordered frame URIs for MediaStore and SAF bursts
 - dev/astatin3/ma/gallery/platform/FrameExtract.kt — off-main duration/frame/thumbnail reads
+- dev/astatin3/ma/gallery/platform/PhotoEditor.kt — rotate/flip → crop → colour-matrix edit of a decoded bitmap on `Dispatchers.Default`
 - dev/astatin3/ma/gallery/platform/ItemUris.kt — item id → content URI + MIME type
 - dev/astatin3/ma/gallery/platform/ItemDeleter.kt — MediaStore delete-request URIs vs direct SAF document deletion
 ### domain/ — pure Kotlin
@@ -73,6 +83,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/domain/BurstSidecar.kt — `mgal.burst` parse/patch
 - dev/astatin3/ma/gallery/domain/LibraryGrouping.kt — day/month/year sections
 - dev/astatin3/ma/gallery/domain/CoverPolicy.kt — cover priority + clamp
+- dev/astatin3/ma/gallery/domain/EditAdjustments.kt — pure edit model (turns, flips, normalized crop, brightness/contrast/saturation ranges) with identity + clamping helpers
 ### ui/ — tab shell, grids, folders and dialogs
 - dev/astatin3/ma/gallery/ui/GalleryTabsScreen.kt — tab state, title/search/FAB/bottom bar, content switch
 - dev/astatin3/ma/gallery/ui/LibraryScreen.kt — grouped three-column grid + All/Months/Years control
@@ -87,10 +98,13 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/ui/ViewerScreen.kt — pager host, settled-page motion/burst resolution, chrome and scrubber state
 - dev/astatin3/ma/gallery/ui/ViewerPage.kt — one page: still/model painter seam, zoom, LIVE/duration pills, clip playback
 - dev/astatin3/ma/gallery/ui/ViewerChrome.kt — overlay back/date/overflow and share/favorite/info/delete bars
+- dev/astatin3/ma/gallery/ui/EditorScreen.kt — still editor screen: downscaled live preview, full-res save, control bar wiring
+- dev/astatin3/ma/gallery/ui/EditorControls.kt — editor bottom bar (rotate/flip/adjust/crop buttons and the three sliders)
+- dev/astatin3/ma/gallery/ui/EditorCropOverlay.kt — draggable free-aspect crop overlay and its fit/crop geometry
 - dev/astatin3/ma/gallery/ui/MotionScrubberSheet.kt — filmstrip, slider, set-cover/save-frame actions
 - dev/astatin3/ma/gallery/ui/dialogs/ — create/rename/delete folder, remove-item, item-info and delete-item dialogs
 ### Screenshot previews
-- gallery/src/screenshotTest/kotlin/dev/astatin3/ma/gallery/ui/GalleryMetadataPreviews.kt — `1-gallery` … `14-motion-scrubber` captures
+- gallery/src/screenshotTest/kotlin/dev/astatin3/ma/gallery/ui/GalleryMetadataPreviews.kt — `1-gallery` … `15-editor` captures
 
 ## Verify (this module only)
 ```
@@ -101,4 +115,4 @@ _Install: ./install gallery (dev by default)._
 ```
 `checkMetadata` is a root task (there is no module-scoped one); it validates every app's
 store listing and also reports the pre-existing `news.md` / `watch.md` problems. `metadata`
-re-renders the 14 previews into `metadata_data/photos/gallery/phone/`.
+re-renders the 15 previews into `metadata_data/photos/gallery/phone/`.

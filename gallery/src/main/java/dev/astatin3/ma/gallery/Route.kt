@@ -64,6 +64,17 @@ sealed interface Route : NavKey {
         val startId: String,
     ) : Route
 
+    /**
+     * Non-destructive photo editor for the still [itemId].
+     *
+     * Pushed from the viewer; the editor only reads the item, so the source
+     * file stays untouched while edits are previewed.
+     */
+    @Serializable
+    data class Editor(
+        val itemId: String,
+    ) : Route
+
     /** Metadata dialog for the item [id]. */
     @Serializable
     data class ItemInfo(

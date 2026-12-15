@@ -59,6 +59,7 @@ fun ViewerScreen(
     onToggleFavorite: (String, Boolean) -> Unit,
     onInfo: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onEdit: (String) -> Unit,
     onSetCover: (GalleryItem, Long) -> Unit,
     modifier: Modifier = Modifier,
     isReady: Boolean = true,
@@ -156,6 +157,7 @@ fun ViewerScreen(
                     item = current,
                     isFavorite = current.id in favorites,
                     canScrub = current.kind == Kind.MOTION || current.kind == Kind.BURST || clip != null,
+                    onEdit = if (current.kind == Kind.STILL) ({ onEdit(current.id) }) else null,
                     onBack = onBack,
                     onShare = {
                         shareItem(context, messenger, current, burstFrames, burstCover)

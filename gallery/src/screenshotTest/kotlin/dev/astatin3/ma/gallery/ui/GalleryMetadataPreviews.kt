@@ -338,6 +338,7 @@ class GalleryMetadataPreviews {
                 onToggleFavorite = { _, _ -> },
                 onInfo = {},
                 onDelete = {},
+                onEdit = {},
                 onSetCover = { _, _ -> },
                 painterOverride = PreviewPhotoPainter,
             )
@@ -381,6 +382,20 @@ class GalleryMetadataPreviews {
                 onSaveFrame = {},
                 onDismiss = {},
                 framePainter = { index -> PreviewFilmstripPainter(index) },
+            )
+        }
+    }
+
+    @PreviewTest
+    @Preview(name = "15-editor", device = PHONE, group = "phone", showSystemUi = true)
+    @Composable
+    fun Preview15Editor() {
+        DynamicTheme(darkTheme = true) {
+            EditorScreen(
+                item = fixtureItems.first { it.kind == Kind.STILL },
+                onClose = {},
+                onSaved = {},
+                painterOverride = PreviewPhotoPainter,
             )
         }
     }

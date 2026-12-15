@@ -55,7 +55,8 @@ private fun rememberThumbnailModel(item: GalleryItem): Any? {
         val isVideo = item.kind == Kind.VIDEO || item.kind == Kind.MOTION
         return remember(context, uri, isVideo, item.coverMs) {
             if (isVideo) {
-                ImageRequest.Builder(context)
+                ImageRequest
+                    .Builder(context)
                     .data(uri)
                     .videoFrameMillis(item.coverMs ?: FIRST_FRAME_MILLIS)
                     .build()

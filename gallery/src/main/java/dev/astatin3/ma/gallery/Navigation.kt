@@ -42,6 +42,7 @@ import dev.astatin3.ma.gallery.domain.Kind
 import dev.astatin3.ma.gallery.domain.coverSidecarName
 import dev.astatin3.ma.gallery.intents.ViewMediaRequest
 import dev.astatin3.ma.gallery.platform.ItemDeleter
+import dev.astatin3.ma.gallery.ui.EditorScreen
 import dev.astatin3.ma.gallery.ui.FolderDetailScreen
 import dev.astatin3.ma.gallery.ui.GalleryTabsScreen
 import dev.astatin3.ma.gallery.ui.MediaThumbnail
@@ -231,7 +232,7 @@ fun Navigation(viewRequest: ViewMediaRequest? = null) {
     MainNavigation(nav.backStack) {
         shellEntry(nav)
         folderEntries(nav)
-        viewerEntries(nav, actions)
+        viewerEntries(nav, actions, messenger)
         dialogEntries(nav, actions)
     }
 }
@@ -333,6 +334,7 @@ private fun EntryProviderScope<Route>.userFolderPickerEntry(nav: GalleryNav) {
 private fun EntryProviderScope<Route>.viewerEntries(
     nav: GalleryNav,
     actions: ViewerActions,
+    messenger: Messenger,
 ) {
     entry<Route.Viewer>(metadata = FullscreenPage()) { route ->
         val userFolderId =
@@ -380,6 +382,7 @@ private fun EntryProviderScope<Route>.viewerEntries(
             },
             onInfo = { nav.backStack.add(Route.ItemInfo(it)) },
             onDelete = { nav.backStack.add(Route.DeleteItem(it)) },
+            onEdit = { id -> nav.backStack.add(Route.Editor(id)) },
             onSetCover = actions::setCover,
             isReady =
                 when {
@@ -387,6 +390,23 @@ private fun EntryProviderScope<Route>.viewerEntries(
                     else -> userFolderId == null || userItems != null
                 },
         )
+    }
+    entry<Route.Editor>(metadata = FullscreenPage()) { route ->
+        val context = LocalContext.current
+        val item = nav.snapshot.items.firstOrNull { it.id == route.itemId }
+        if (item == null) {
+            LaunchedEffect(route.itemId) { nav.backStack.pop() }
+        } else {
+            EditorScreen(
+                item = item,
+                onClose = { nav.backStack.pop() },
+                onSaved = {
+                    messenger.show(context.getString(R.string.editor_saved))
+                    nav.roots.refresh()
+                    nav.backStack.pop()
+                },
+            )
+        }
     }
 }
 

@@ -25,6 +25,7 @@ import com.vayunmathur.library.ui.DropdownMenu
 import com.vayunmathur.library.ui.DropdownMenuItem
 import com.vayunmathur.library.ui.IconButton
 import com.vayunmathur.library.ui.IconDelete
+import com.vayunmathur.library.ui.IconEdit
 import com.vayunmathur.library.ui.IconFavorite
 import com.vayunmathur.library.ui.IconFavoriteBorder
 import com.vayunmathur.library.ui.IconInfo
@@ -47,12 +48,15 @@ import kotlin.time.Instant
  * controls readable over both bright and dark photos.
  *
  * [canScrub] hides the frame-scrubber entry for items with no clip to scrub.
+ * [onEdit] is null for kinds the editor cannot open; a non-null callback adds
+ * the Edit entry to the overflow menu.
  */
 @Composable
 internal fun ViewerChrome(
     item: GalleryItem,
     isFavorite: Boolean,
     canScrub: Boolean,
+    onEdit: (() -> Unit)?,
     onBack: () -> Unit,
     onShare: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -95,6 +99,16 @@ internal fun ViewerChrome(
                     IconMoreVert(tint = Color.White)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (onEdit != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_edit)) },
+                            leadingIcon = { IconEdit() },
+                            onClick = {
+                                menuOpen = false
+                                onEdit()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_info)) },
                         onClick = {

@@ -78,8 +78,7 @@ object MotionPhotoProbe {
     private fun opens(
         resolver: ContentResolver,
         uri: Uri,
-    ): Boolean =
-        runCatching { resolver.openFileDescriptor(uri, "r")?.close() }.isSuccess
+    ): Boolean = runCatching { resolver.openFileDescriptor(uri, "r")?.close() }.isSuccess
 
     private fun readXmp(
         resolver: ContentResolver,

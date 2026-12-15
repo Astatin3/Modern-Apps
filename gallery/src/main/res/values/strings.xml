@@ -94,4 +94,19 @@
     <string name="delete_cancelled">Not deleted</string>
     <string name="delete_failed">Couldn\'t delete</string>
     <string name="removed_from_folder">Removed from this folder</string>
+
+    <!-- Photo editor. -->
+    <string name="action_edit">Edit</string>
+    <string name="editor_title">Edit photo</string>
+    <string name="editor_save">Save</string>
+    <string name="editor_crop">Crop</string>
+    <string name="editor_adjust">Adjust</string>
+    <string name="editor_rotate_left">Rotate left</string>
+    <string name="editor_rotate_right">Rotate right</string>
+    <string name="editor_flip">Flip</string>
+    <string name="editor_brightness">Brightness</string>
+    <string name="editor_contrast">Contrast</string>
+    <string name="editor_saturation">Saturation</string>
+    <string name="editor_saved">Saved to Gallery edits</string>
+    <string name="editor_save_failed">Couldn\'t save edit</string>
 </resources>

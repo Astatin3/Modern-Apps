@@ -34,6 +34,7 @@ class ViewerScreenTest {
                     onToggleFavorite = { _, _ -> },
                     onInfo = {},
                     onDelete = {},
+                    onEdit = {},
                     onSetCover = { _, _ -> },
                     isReady = true,
                 )
