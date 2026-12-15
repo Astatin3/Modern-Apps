@@ -36,6 +36,22 @@ val VideoQualityTier.resolutionLabel: String
     }
 
 /**
+ * The resolution/fps a timed Motion Photo take records with: the chooser's
+ * tier at the motion-photo [frameRate], clamped to what the lens/encoder
+ * supports (an unsupported rate falls back to the closest one at that tier).
+ * Null when nothing is supported — the caller then keeps the plain request.
+ */
+fun motionPhotoQualityOption(
+    selection: VideoQualityOption?,
+    frameRate: Int,
+    supported: List<VideoQualityOption>,
+): VideoQualityOption? {
+    if (supported.isEmpty()) return null
+    val tier = clampVideoQualityOption(selection, supported)?.tier ?: return null
+    return clampVideoQualityOption(VideoQualityOption(tier, frameRate), supported)
+}
+
+/**
  * The option to show/record with from a stored request and the lens/encoder
  * options that are actually usable now.
  *

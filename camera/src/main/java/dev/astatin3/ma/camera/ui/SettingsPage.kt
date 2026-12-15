@@ -25,12 +25,14 @@ import dev.astatin3.ma.camera.data.setJpegQuality
 import dev.astatin3.ma.camera.data.setLocationEnabled
 import dev.astatin3.ma.camera.data.setMirrorFront
 import dev.astatin3.ma.camera.data.setMotionPhotoDuration
+import dev.astatin3.ma.camera.data.setMotionPhotoFrameRate
 import dev.astatin3.ma.camera.data.setNoiseReductionEnabled
 import dev.astatin3.ma.camera.data.setPhotoFormat
 import dev.astatin3.ma.camera.data.setSaveTreeUri
 import dev.astatin3.ma.camera.data.setVideoCodec
 import dev.astatin3.ma.camera.data.updateLocation
 import dev.astatin3.ma.camera.platform.CameraViewModel
+import dev.astatin3.ma.camera.platform.MOTION_PHOTO_DEFAULT_FPS
 import dev.astatin3.ma.camera.platform.MotionPhotoDuration
 import dev.astatin3.ma.camera.platform.PhotoFormat
 import dev.astatin3.ma.camera.platform.VideoCodec
@@ -71,6 +73,8 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
     val noiseReductionEnabled by viewModel.noiseReductionEnabled.collectAsState()
     val edgeSharpeningEnabled by viewModel.edgeSharpeningEnabled.collectAsState()
     val motionPhotoDuration by viewModel.motionPhotoDuration.collectAsState()
+    val motionPhotoFrameRate by viewModel.motionPhotoFrameRate.collectAsState()
+    val motionQualityOptions by viewModel.motionQualityOptions.collectAsState()
     val saveTarget by viewModel.saveTarget.collectAsState()
     val context = LocalContext.current
     // Physical input devices, refreshed when devices connect/disconnect.
@@ -162,6 +166,8 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
                 noiseReductionEnabled = noiseReductionEnabled,
                 edgeSharpeningEnabled = edgeSharpeningEnabled,
                 motionPhotoDuration = motionPhotoDuration,
+                motionPhotoFrameRate = motionPhotoFrameRate,
+                motionFrameRateOptions = motionQualityOptions.map { it.fps }.distinct(),
                 locationEnabled = locationEnabled,
                 onChooseFolder = {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -185,6 +191,7 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
                 onNoiseReductionChange = { viewModel.setNoiseReductionEnabled(it) },
                 onEdgeSharpeningChange = { viewModel.setEdgeSharpeningEnabled(it) },
                 onMotionDurationChange = { viewModel.setMotionPhotoDuration(it) },
+                onMotionFrameRateChange = { viewModel.setMotionPhotoFrameRate(it) },
                 onLocationEnabledChange = { enabled ->
                     if (enabled) {
                         requestLocation()
@@ -218,6 +225,8 @@ internal fun CameraSettingsContent(
     noiseReductionEnabled: Boolean,
     edgeSharpeningEnabled: Boolean,
     motionPhotoDuration: MotionPhotoDuration,
+    motionPhotoFrameRate: Int = MOTION_PHOTO_DEFAULT_FPS,
+    motionFrameRateOptions: List<Int> = listOf(MOTION_PHOTO_DEFAULT_FPS),
     locationEnabled: Boolean,
     onChooseFolder: () -> Unit,
     onResetSaveLocation: () -> Unit,
@@ -229,6 +238,7 @@ internal fun CameraSettingsContent(
     onNoiseReductionChange: (Boolean) -> Unit,
     onEdgeSharpeningChange: (Boolean) -> Unit,
     onMotionDurationChange: (MotionPhotoDuration) -> Unit,
+    onMotionFrameRateChange: (Int) -> Unit = {},
     onLocationEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -269,9 +279,12 @@ internal fun CameraSettingsContent(
             noiseReductionEnabled = noiseReductionEnabled,
             edgeSharpeningEnabled = edgeSharpeningEnabled,
             motionPhotoDuration = motionPhotoDuration,
+            motionPhotoFrameRate = motionPhotoFrameRate,
+            motionFrameRateOptions = motionFrameRateOptions,
             onNoiseReductionChange = onNoiseReductionChange,
             onEdgeSharpeningChange = onEdgeSharpeningChange,
             onMotionDurationChange = onMotionDurationChange,
+            onMotionFrameRateChange = onMotionFrameRateChange,
         )
 
         SettingsSection(title = stringResource(R.string.settings_location)) {

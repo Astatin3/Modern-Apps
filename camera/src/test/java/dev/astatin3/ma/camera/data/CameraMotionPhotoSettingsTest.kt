@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The single Motion Photo setting: default on at 3s, Off and lengths persist
+ * The single Motion Photo setting: default on at 250 ms, Off and lengths persist
  * under one key, and the retired toggle+length pair migrates cleanly.
  */
 @RunWith(AndroidJUnit4::class)
@@ -36,10 +36,10 @@ class CameraMotionPhotoSettingsTest {
     }
 
     @Test
-    fun motionPhotoDefaultsOnAtThreeSecondsAndPersistsOffAndLengths() {
+    fun motionPhotoDefaultsOnAt250MillisAndPersistsOffAndLengths() {
         val first = vm()
         try {
-            assertEquals(MotionPhotoDuration.THREE, first.motionPhotoDuration.value, "default must be on at 3s")
+            assertEquals(MotionPhotoDuration.MS250, first.motionPhotoDuration.value, "default must be on at 250 ms")
 
             first.setMotionPhotoDuration(MotionPhotoDuration.OFF)
             assertEquals(MotionPhotoDuration.OFF, first.motionPhotoDuration.value)
@@ -50,25 +50,25 @@ class CameraMotionPhotoSettingsTest {
             awaitStored(first, KEY, "FIVE")
             assertEquals(MotionPhotoDuration.FIVE, vm().motionPhotoDuration.value)
         } finally {
-            first.setMotionPhotoDuration(MotionPhotoDuration.THREE)
-            awaitStored(first, KEY, "THREE")
+            first.setMotionPhotoDuration(MotionPhotoDuration.MS250)
+            awaitStored(first, KEY, "MS250")
         }
-        assertEquals(MotionPhotoDuration.THREE, vm().motionPhotoDuration.value)
+        assertEquals(MotionPhotoDuration.MS250, vm().motionPhotoDuration.value)
     }
 
     @Test
     fun legacyToggleAndLengthMigrateToTheSingleSetting() {
         // Pure migration matrix (no stored values -> current default behaviour).
-        assertEquals(MotionPhotoDuration.THREE, migratedMotionPhotoDuration(null, null, null))
+        assertEquals(MotionPhotoDuration.MS250, migratedMotionPhotoDuration(null, null, null))
         assertEquals(MotionPhotoDuration.OFF, migratedMotionPhotoDuration(null, "false", "FIVE"))
         assertEquals(MotionPhotoDuration.FIVE, migratedMotionPhotoDuration(null, "true", "FIVE"))
         assertEquals(MotionPhotoDuration.ONE, migratedMotionPhotoDuration(null, null, "ONE"))
-        assertEquals(MotionPhotoDuration.THREE, migratedMotionPhotoDuration(null, "true", null))
+        assertEquals(MotionPhotoDuration.MS250, migratedMotionPhotoDuration(null, "true", null))
         // The current key wins over any legacy pair; malformed values fall back.
         assertEquals(MotionPhotoDuration.ONE, migratedMotionPhotoDuration("ONE", "false", "FIVE"))
         assertEquals(MotionPhotoDuration.OFF, migratedMotionPhotoDuration("OFF", "true", "FIVE"))
-        assertEquals(MotionPhotoDuration.THREE, migratedMotionPhotoDuration("bogus", null, null))
-        assertEquals(MotionPhotoDuration.THREE, migratedMotionPhotoDuration(null, "true", "bogus"))
+        assertEquals(MotionPhotoDuration.MS250, migratedMotionPhotoDuration("bogus", null, null))
+        assertEquals(MotionPhotoDuration.MS250, migratedMotionPhotoDuration(null, "true", "bogus"))
     }
 
     private companion object {

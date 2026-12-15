@@ -160,7 +160,7 @@ class MetadataPreviews {
                         jpegQuality = 95,
                         noiseReductionEnabled = true,
                         edgeSharpeningEnabled = true,
-                        motionPhotoDuration = MotionPhotoDuration.THREE,
+                        motionPhotoDuration = MotionPhotoDuration.MS250,
                         locationEnabled = true,
                         onChooseFolder = {},
                         onResetSaveLocation = {},

@@ -144,6 +144,23 @@ class Camera2VideoRecordingEngine(
         },
     )
 
+    /** Completes when the recording's first frame is muxed (see [awaitFirstVideoSample]). */
+    private val firstVideoSample = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    init {
+        core.onFirstVideoSample = { firstVideoSample.complete(Unit) }
+    }
+
+    /**
+     * Suspends until the recording has muxed its first frame, or
+     * [timeoutMillis] passes. A timed capture uses it to start its clock at
+     * real frames rather than at session setup.
+     */
+    suspend fun awaitFirstVideoSample(timeoutMillis: Long): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMillis) {
+            firstVideoSample.await()
+        } != null
+
     @Volatile private var running = false
     private var adaptationThread: Thread? = null
     private var outputFile: File? = null

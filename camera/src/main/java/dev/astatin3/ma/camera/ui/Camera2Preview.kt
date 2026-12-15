@@ -67,7 +67,11 @@ internal fun Camera2Preview(
     motionPhotoEnabled: Boolean = false,
     /** Codec for the Motion Photo encoder surface; null = no in-session recording. */
     videoCodec: VideoCodec? = null,
-    /** Stored resolution/fps request for the Motion Photo encoder surface. */
+    /**
+     * Resolution/fps the Motion Photo encoder surface records at: the video
+     * menu's tier at the motion-photo frame rate, clamped to the supported
+     * set (see `motionPhotoQualityOption`).
+     */
     videoQuality: VideoQualityOption? = null,
     /** Stored still JPEG size; session rebinds when it changes. */
     requestedStillSize: FrameSize? = null,

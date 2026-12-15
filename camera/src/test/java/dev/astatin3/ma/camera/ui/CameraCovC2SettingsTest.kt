@@ -129,9 +129,9 @@ class CameraCovC2SettingsTest {
         // Single dropdown: open and pick a different entry.
         rule.onNodeWithText("1 second", substring = true).performClick()
         rule.waitForIdle()
-        val target = MotionPhotoDuration.entries.first { it != duration && it.isEnabled }
-        rule.onAllNodes(hasText("${target.seconds}", substring = true))[0].performClick()
-        assertNotEquals(MotionPhotoDuration.ONE, duration)
+        // Pick a sub-second entry so the ms label is exercised too.
+        rule.onAllNodes(hasText("500 ms", substring = true))[0].performClick()
+        assertEquals(MotionPhotoDuration.MS500, duration)
     }
 
     @Test fun motionPhotoSingleDropdownOffersOffAndLengths() {

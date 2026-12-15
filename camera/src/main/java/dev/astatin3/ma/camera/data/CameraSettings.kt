@@ -65,6 +65,8 @@ private fun CameraViewModel.loadCaptureSettings() {
     ds.getString("camera_still_size")?.let {
         FrameSize.parse(it)?.let { size -> stillSizeSelectionMutable.value = size }
     }
+    ds.getString("camera_motion_fps")?.toIntOrNull()?.takeIf { it > 0 }
+        ?.let { motionPhotoFrameRateMutable.value = it }
     loadMotionPhotoSetting()
     // Physical input device (id+type), not an AudioSource type. A stale
     // or malformed stored value parses to no explicit choice, never crashes.
@@ -97,7 +99,8 @@ private fun CameraViewModel.loadPreferenceToggles() {
 /**
  * Resolves the single Motion Photo setting from stored values. The current
  * key wins; otherwise the retired toggle+length pair migrates: toggle off
- * -> [MotionPhotoDuration.OFF], toggle on (or absent) -> the stored length.
+ * -> [MotionPhotoDuration.OFF], toggle on (or absent) -> the stored length,
+ * absent/unreadable -> [MotionPhotoDuration.MS250].
  * No stored value at all keeps the default (on at 3s), so fresh installs
  * and pre-setting users see no change. Malformed values fall back the same
  * way instead of crashing.
@@ -109,14 +112,14 @@ internal fun migratedMotionPhotoDuration(
 ): MotionPhotoDuration {
     if (stored != null) {
         return runCatching { MotionPhotoDuration.valueOf(stored) }
-            .getOrDefault(MotionPhotoDuration.THREE)
+            .getOrDefault(MotionPhotoDuration.MS250)
     }
     if (legacyEnabled != null && !legacyEnabled.toBoolean()) return MotionPhotoDuration.OFF
     if (legacyDuration != null) {
         return runCatching { MotionPhotoDuration.valueOf(legacyDuration) }
-            .getOrDefault(MotionPhotoDuration.THREE)
+            .getOrDefault(MotionPhotoDuration.MS250)
     }
-    return MotionPhotoDuration.THREE
+    return MotionPhotoDuration.MS250
 }
 
 private fun CameraViewModel.loadMotionPhotoSetting() {
@@ -218,6 +221,17 @@ fun CameraViewModel.setVideoQuality(option: VideoQualityOption) {
 fun CameraViewModel.setStillSize(size: FrameSize) {
     stillSizeSelectionMutable.value = size
     viewModelScope.launch { ds.setString("camera_still_size", size.encode()) }
+}
+
+/**
+ * Stores the Motion Photo frame-rate request. The supported set depends on
+ * the lens and encoder and is published in [CameraViewModel.motionQualityOptions];
+ * capture clamps the request to it.
+ */
+fun CameraViewModel.setMotionPhotoFrameRate(fps: Int) {
+    if (fps <= 0) return
+    motionPhotoFrameRateMutable.value = fps
+    viewModelScope.launch { ds.setString("camera_motion_fps", fps.toString()) }
 }
 
 fun CameraViewModel.setVideoCodec(codec: VideoCodec) {

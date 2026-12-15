@@ -221,8 +221,18 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     // Default THREE (on, 3s ≈ the old ~1.5s-12-frame buffer) preserves the
     // pre-dropdown behaviour: eligible plain stills divert to Motion Photo
     // with no explicit opt-in.
-    internal val motionPhotoDurationMutable = MutableStateFlow(MotionPhotoDuration.THREE)
+    internal val motionPhotoDurationMutable = MutableStateFlow(MotionPhotoDuration.MS250)
     val motionPhotoDuration = motionPhotoDurationMutable.asStateFlow()
+
+    // Motion-photo frame rate. What the HAL and the encoder actually support
+    // is published in [motionQualityOptionsMutable]; the stored value is only
+    // a request and is clamped at plan time.
+    internal val motionPhotoFrameRateMutable = MutableStateFlow(MOTION_PHOTO_DEFAULT_FPS)
+    val motionPhotoFrameRate = motionPhotoFrameRateMutable.asStateFlow()
+    internal val motionQualityOptionsMutable = MutableStateFlow(
+        listOf(dev.astatin3.ma.camera.domain.VideoQualityOption(dev.astatin3.ma.camera.domain.VideoQualityTier.FHD, MOTION_PHOTO_DEFAULT_FPS))
+    )
+    val motionQualityOptions = motionQualityOptionsMutable.asStateFlow()
 
     internal val audioInputDeviceMutable =
         MutableStateFlow(dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection.AUTO)

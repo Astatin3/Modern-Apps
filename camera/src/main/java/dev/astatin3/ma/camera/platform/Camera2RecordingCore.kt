@@ -98,6 +98,14 @@ class Camera2RecordingCore(
     @Volatile var writtenVideoSamples = 0
         private set
 
+    /**
+     * Invoked once, on the drain thread, when the first video sample is
+     * muxed, then cleared. A timed capture starts its clock from it so the
+     * clip length counts encoded frames instead of camera/encoder setup
+     * latency — a 100 ms window would otherwise contain none.
+     */
+    @Volatile var onFirstVideoSample: (() -> Unit)? = null
+
     @Volatile private var draining = false
     private var drainThread: Thread? = null
     private var audioThread: Thread? = null
@@ -417,7 +425,12 @@ class Camera2RecordingCore(
                             )
                         }
                         muxer?.writeSampleData(trackIndex, buffer, adjusted)
-                        if (isVideo) writtenVideoSamples++
+                        if (isVideo) {
+                            if (writtenVideoSamples == 0) {
+                                onFirstVideoSample.also { onFirstVideoSample = null }?.invoke()
+                            }
+                            writtenVideoSamples++
+                        }
                     }
                     codec.releaseOutputBuffer(index, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return

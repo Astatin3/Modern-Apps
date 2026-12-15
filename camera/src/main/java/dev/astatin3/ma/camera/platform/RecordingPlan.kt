@@ -75,6 +75,13 @@ internal fun resolveVideoEncoder(codec: VideoCodec): VideoEncoderSelection {
 private val VIDEO_FRAME_RATE_OPTIONS = listOf(60, 30)
 
 /**
+ * Rates a Motion Photo take may use. Higher than the video menu's: a short
+ * clip only needs frames, and 120 fps gives a 100 ms take enough of them.
+ * Still gated by the same HAL/encoder probing as the video options.
+ */
+internal val MOTION_FRAME_RATE_OPTIONS = listOf(120, 60, 30)
+
+/**
  * Resolution/fps combinations this lens and encoder can actually stream:
  * the exact PRIVATE size, the HAL's AE range, the per-size minimum frame
  * duration when reported, and the encoder's size/fps/bitrate support.
@@ -87,6 +94,7 @@ internal fun supportedVideoQualityOptions(
         { mime, width, height, fps, bitrate ->
             CodecSupport.supportsVideoBitrate(mime, width, height, fps, bitrate)
         },
+    frameRates: List<Int> = VIDEO_FRAME_RATE_OPTIONS,
 ): List<VideoQualityOption> {
     val encoder = resolveVideoEncoder(codec)
     val privateSizes = snapshot?.streamConfig
@@ -99,7 +107,7 @@ internal fun supportedVideoQualityOptions(
         VideoQualityTier.SD,
     )
     return tiers.flatMap { tier ->
-        VIDEO_FRAME_RATE_OPTIONS.mapNotNull { fps ->
+        frameRates.mapNotNull { fps ->
             if (privateSizes.isNotEmpty() && privateSizes.none {
                     it.width == tier.width && it.height == tier.height
                 }

@@ -56,6 +56,11 @@ suspend fun CameraViewModel.refreshCapabilities(lensId: String?) {
         // HAL/MediaCodecList reads and must stay off the main thread.
         videoQualityOptionsMutable.value =
             supportedVideoQualityOptions(snapshot, videoCodecMutable.value)
+        motionQualityOptionsMutable.value = supportedVideoQualityOptions(
+            snapshot,
+            videoCodecMutable.value,
+            frameRates = MOTION_FRAME_RATE_OPTIONS,
+        )
         stillSizeOptionsMutable.value =
             dev.astatin3.ma.camera.platform.camera2.StreamSelection
                 .jpegSizesLargestFirst(snapshot)

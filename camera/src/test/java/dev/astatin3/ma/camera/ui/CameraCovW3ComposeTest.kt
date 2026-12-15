@@ -152,19 +152,17 @@ class CameraCovW3ComposeTest {
                 }
             }
         }
-        // Motion-duration dropdown lives below the fold; scroll to its label first.
-        rule.onRoot().performScrollToNode(hasText("seconds", substring = true))
-        val duration = rule.onAllNodesWithText("seconds", substring = true).fetchSemanticsNodes()
-        if (duration.isNotEmpty()) {
-            rule.onAllNodesWithText("seconds", substring = true)[0].performClick()
+        // Motion-duration dropdown lives below the fold; scroll to its button
+        // (the default label is now sub-second, so it reads "250 ms").
+        rule.onRoot().performScrollToNode(hasText("250 ms", substring = true))
+        rule.onAllNodesWithText("250 ms", substring = true)[0].performClick()
+        rule.waitForIdle()
+        val five = rule.onAllNodesWithText("5 seconds", substring = true).fetchSemanticsNodes()
+        if (five.isNotEmpty()) {
+            rule.onAllNodesWithText("5 seconds", substring = true)[five.size - 1].performClick()
             rule.waitForIdle()
-            val five = rule.onAllNodesWithText("5 seconds", substring = true).fetchSemanticsNodes()
-            if (five.isNotEmpty()) {
-                rule.onAllNodesWithText("5 seconds", substring = true)[five.size - 1].performClick()
-                rule.waitForIdle()
-            }
         }
-        assertTrue(viewModel.motionPhotoDurationMutable.value.seconds in listOf(1, 3, 5))
+        assertTrue(viewModel.motionPhotoDurationMutable.value.millis in listOf(1_000, 3_000, 5_000))
     }
 
     @Test fun settingsPageWithSafTargetShowsReset() {

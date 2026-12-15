@@ -27,7 +27,7 @@ internal class Camera2RecordingState {
     var timestamp: String? = null
 
     /** Fixed clip length of a timed Motion Photo capture; null for a normal recording. */
-    var timedCaptureSeconds: Int? = null
+    var timedCaptureMillis: Int? = null
 
     /** Auto-stop coroutine for a timed Motion Photo capture. */
     var timedCaptureStopJob: kotlinx.coroutines.Job? = null

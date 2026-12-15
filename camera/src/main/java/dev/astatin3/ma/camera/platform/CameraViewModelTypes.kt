@@ -52,23 +52,34 @@ enum class PhotoFormat(@StringRes val labelRes: Int, @StringRes val descriptionR
     AVIF(R.string.photo_format_avif_label, R.string.photo_format_avif_description),
 }
 
-/** Motion-Photo clip durations (seconds). */
-private const val MOTION_OFF_SECONDS = 0
-private const val MOTION_ONE_SECOND = 1
-private const val MOTION_THREE_SECONDS = 3
-private const val MOTION_FIVE_SECONDS = 5
+/** Motion-Photo clip durations (milliseconds). */
+private const val MOTION_OFF_MILLIS = 0
+private const val MOTION_100_MILLIS = 100
+private const val MOTION_250_MILLIS = 250
+private const val MOTION_500_MILLIS = 500
+private const val MOTION_ONE_SECOND_MILLIS = 1_000
+private const val MOTION_THREE_SECONDS_MILLIS = 3_000
+private const val MOTION_FIVE_SECONDS_MILLIS = 5_000
 
 /**
  * The single Motion Photo setting (issue #712): [OFF] or a clip length —
  * how far back the ring buffer reaches. One value replaces the former
  * on/off toggle plus separate length picker. [isEnabled] is the capture
- * gate; [seconds] is the ring-buffer window (unused while [OFF]).
+ * gate; [millis] is the clip window (unused while [OFF]).
+ *
+ * Sub-second lengths exist because a motion photo only needs enough frames
+ * to pick a better moment than the still; fraction-of-a-second clips keep
+ * the take and the file small. Storage is the enum name, so old `ONE`/
+ * `THREE`/`FIVE` entries keep their meaning.
  */
-enum class MotionPhotoDuration(val seconds: Int) {
-    OFF(MOTION_OFF_SECONDS),
-    ONE(MOTION_ONE_SECOND),
-    THREE(MOTION_THREE_SECONDS),
-    FIVE(MOTION_FIVE_SECONDS),
+enum class MotionPhotoDuration(val millis: Int) {
+    OFF(MOTION_OFF_MILLIS),
+    MS100(MOTION_100_MILLIS),
+    MS250(MOTION_250_MILLIS),
+    MS500(MOTION_500_MILLIS),
+    ONE(MOTION_ONE_SECOND_MILLIS),
+    THREE(MOTION_THREE_SECONDS_MILLIS),
+    FIVE(MOTION_FIVE_SECONDS_MILLIS),
     ;
 
     val isEnabled: Boolean get() = this != OFF
@@ -96,6 +107,9 @@ data class BindTimeSettings(
 private const val ZOOM_SUB_UNIT_MAX = 1f
 private const val ZOOM_DECIMAL_SCALE = 10f
 private const val ZOOM_INTEGER_SNAP_TOLERANCE = 0.05f
+
+/** Motion-photo frame rate used until the user picks another supported one. */
+const val MOTION_PHOTO_DEFAULT_FPS = 30
 
 /** Formats a zoom ratio for the zoom bar: ".5", "1x", or "1.5x". */
 fun formatZoomLabel(ratio: Float): String = when {

@@ -161,6 +161,22 @@ internal class SessionMotionPhotoRecorder(
         persistentInputSurface = inputSurface,
     )
 
+    /** Completes when the take's first frame is muxed (see [awaitFirstVideoSample]). */
+    private val firstVideoSample = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    init {
+        core.onFirstVideoSample = { firstVideoSample.complete(Unit) }
+    }
+
+    /**
+     * Suspends until the take has muxed its first frame, or [timeoutMillis]
+     * passes. False means nothing was encoded (the take is then discarded).
+     */
+    suspend fun awaitFirstVideoSample(timeoutMillis: Long): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMillis) {
+            firstVideoSample.await()
+        } != null
+
     /** Runs on a background dispatcher. */
     fun start() {
         val proceed = synchronized(lock) { lifecycle.beginStart() }

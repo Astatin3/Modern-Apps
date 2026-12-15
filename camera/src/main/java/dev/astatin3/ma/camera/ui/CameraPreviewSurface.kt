@@ -100,6 +100,16 @@ internal fun CameraPreviewSurface(
         // Camera2 preview: TextureView-backed, same overlay tree /
         // RenderEffects below. The gate guarantees a resolved lens id.
         val motionPhotoDuration by viewModel.motionPhotoDuration.collectAsState()
+        val motionFrameRate by viewModel.motionPhotoFrameRate.collectAsState()
+        val motionQualityOptions by viewModel.motionQualityOptions.collectAsState()
+        // Timed takes record at the motion-photo frame rate; the session's
+        // motion plan is built from the same option so the in-session path
+        // keeps matching after the rate changes.
+        val motionQuality = dev.astatin3.ma.camera.domain.motionPhotoQualityOption(
+            state.videoQualitySelection,
+            motionFrameRate,
+            motionQualityOptions,
+        )
         val motionPhotoEnabled =
             state.cameraMode == dev.astatin3.ma.camera.platform.CameraMode.PHOTO &&
                 motionPhotoDuration.isEnabled
@@ -126,7 +136,7 @@ internal fun CameraPreviewSurface(
             analysisConsumer = viewModel.camera2AnalysisConsumer(),
             motionPhotoEnabled = motionPhotoEnabled,
             videoCodec = state.videoCodec,
-            videoQuality = state.videoQualitySelection,
+            videoQuality = motionQuality,
             requestedStillSize = state.stillSizeSelection,
             onBindRequested = { viewModel.noteCamera2BindRequested() },
             modifier = previewModifier,

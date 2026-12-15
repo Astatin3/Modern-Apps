@@ -261,7 +261,7 @@ fun CameraViewModel.stopBurst() {
  */
 internal fun CameraViewModel.captureMotionPhoto() {
     emitShutterFeedback()
-    startRecording(timedSeconds = motionPhotoDurationMutable.value.seconds)
+    startRecording(timedMillis = motionPhotoDurationMutable.value.millis)
     // startRecording refuses when it has no camera id (it surfaces the
     // error itself); the shutter must not stay claimed with no clip coming.
     // The in-session take does not set camera2Recording but is owned by its

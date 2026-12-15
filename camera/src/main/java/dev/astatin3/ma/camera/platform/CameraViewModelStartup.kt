@@ -101,6 +101,11 @@ internal fun CameraViewModel.runStartupSequence() {
                     activeCamera2Session?.characteristics?.let { snapshot ->
                         videoQualityOptionsMutable.value =
                             supportedVideoQualityOptions(snapshot, codec)
+                        motionQualityOptionsMutable.value = supportedVideoQualityOptions(
+                            snapshot,
+                            codec,
+                            frameRates = MOTION_FRAME_RATE_OPTIONS,
+                        )
                     }
                     buildRecordingPlan(manager, facing, codec, quality)
                 }?.let { cachedRecordingPlan = it }
