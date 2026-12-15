@@ -1,0 +1,183 @@
+package dev.astatin3.ma.gallery.ui
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.vayunmathur.library.ui.IconButton
+import com.vayunmathur.library.ui.IconClose
+import com.vayunmathur.library.ui.MaterialTheme
+import com.vayunmathur.library.ui.Surface
+import com.vayunmathur.library.ui.Text
+import dev.astatin3.ma.gallery.R
+import dev.astatin3.ma.gallery.platform.FrameExtract
+import dev.astatin3.ma.gallery.platform.MotionClip
+
+/** Number of filmstrip frames the key-frame picker decodes. */
+private const val FRAME_COUNT = 10
+
+/**
+ * Key-frame picker for a classic motion photo's clip: one filmstrip row of
+ * [FRAME_COUNT] evenly spaced frames.
+ *
+ * Tapping a frame reports its time in milliseconds through [onSelect]; the
+ * editor then draws that frame as its image and remembers the time for the
+ * saved motion photo's presentation timestamp. [selectedMs] marks the current
+ * key frame when the sheet is reopened.
+ *
+ * Frames are decoded with [FrameExtract] on `Dispatchers.IO`, never on the main
+ * thread, and the row degrades to a hint when the clip has no readable frames.
+ */
+@Composable
+internal fun EditorFrameSheet(
+    clip: MotionClip,
+    selectedMs: Long?,
+    onSelect: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val uri = remember(clip) { Uri.fromFile(clip.cacheFile) }
+    var thumbs by remember(clip) { mutableStateOf(emptyList<Bitmap>()) }
+    LaunchedEffect(clip) {
+        thumbs =
+            if (clip.durationMs > 0) {
+                FrameExtract.thumbnails(context, uri, clip.durationMs, FRAME_COUNT)
+            } else {
+                emptyList()
+            }
+    }
+    // Same spacing FrameExtract.thumbnails uses, so a tile's time matches the
+    // frame it paints.
+    val times =
+        remember(clip.durationMs) {
+            val last = (FRAME_COUNT - 1).coerceAtLeast(1)
+            (0 until FRAME_COUNT).map { clip.durationMs * it / last }
+        }
+    val selectedIndex = nearestIndex(selectedMs, times)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+    ) {
+        Surface(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    // Swallow taps so poking the sheet does not dismiss it.
+                    .pointerInput(Unit) { detectTapGestures(onTap = {}) },
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.editor_key_frame),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss) {
+                        IconClose()
+                    }
+                }
+                if (thumbs.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.editor_key_frame_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().height(72.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(thumbs) { index, bitmap ->
+                            FrameTile(
+                                selected = index == selectedIndex,
+                                onClick = { onSelect(times.getOrElse(index) { 0L }) },
+                            ) {
+                                Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = null,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FrameTile(
+    selected: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        Modifier
+            .size(72.dp)
+            .clip(shape)
+            .then(
+                if (selected) {
+                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                } else {
+                    Modifier
+                },
+            ).background(Color.Black.copy(alpha = 0.25f))
+            .clickable(onClick = onClick),
+    ) {
+        content()
+    }
+}
+
+/** Index of the frame at or just after [ms]; -1 when no frame is chosen yet. */
+private fun nearestIndex(
+    ms: Long?,
+    times: List<Long>,
+): Int {
+    if (ms == null || times.isEmpty()) return -1
+    val index = times.indexOfFirst { it >= ms }
+    return if (index >= 0) index else times.lastIndex
+}

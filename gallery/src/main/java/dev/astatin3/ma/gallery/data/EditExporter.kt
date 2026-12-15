@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
 import dev.astatin3.ma.gallery.domain.GalleryItem
+import dev.astatin3.ma.gallery.platform.MotionPhotoAssembler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
@@ -14,10 +15,13 @@ import java.io.OutputStream
  * Publishes an edited photo as a standalone JPEG in the user's gallery.
  *
  * Output goes to `MediaStore.Images` under `DCIM/Gallery edits/`, named
- * `<item base>_edit.jpg`. The write uses the same `IS_PENDING` dance as
- * [FrameExporter]: the row is inserted pending, the bytes are written, and only
- * then is it published — a failed write deletes the pending row instead of
- * leaving a half-image in the gallery. The caller keeps ownership of [bitmap].
+ * `<item base>_edit.jpg`. [save] writes a plain still; [saveMotion] writes a
+ * classic XMP motion photo — the still's bytes with the original clip appended
+ * by [MotionPhotoAssembler], so the source item is never rewritten. Both use
+ * the same `IS_PENDING` dance as [FrameExporter]: the row is inserted pending,
+ * the bytes are written, and only then is it published — a failed write deletes
+ * the pending row instead of leaving a half-image in the gallery. The caller
+ * keeps ownership of [bitmap].
  */
 object EditExporter {
     /** Folder edits are published into, relative to external storage. */
@@ -33,10 +37,29 @@ object EditExporter {
         item: GalleryItem,
     ): Uri? =
         withContext(Dispatchers.IO) {
-            val base = item.name.substringBeforeLast('.', item.name).ifEmpty { item.name }
-            val fileName = "${fileName(base)}_edit.jpg"
-            writeImage(context, fileName, "image/jpeg") { out ->
+            writeImage(context, editFileName(item), "image/jpeg") { out ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }
+        }
+
+    /**
+     * Writes [stillJpeg] with [clip] appended as a classic XMP motion photo.
+     *
+     * [presentationTimestampUs] is the time of the frame [stillJpeg] shows; the
+     * clip bytes are copied verbatim into the new file.
+     */
+    suspend fun saveMotion(
+        context: Context,
+        stillJpeg: ByteArray,
+        clip: ByteArray,
+        presentationTimestampUs: Long,
+        item: GalleryItem,
+    ): Uri? =
+        withContext(Dispatchers.IO) {
+            val bytes = MotionPhotoAssembler.assemble(stillJpeg, clip, presentationTimestampUs)
+            writeImage(context, editFileName(item), "image/jpeg") { out ->
+                out.write(bytes)
+                true
             }
         }
 
@@ -68,6 +91,11 @@ object EditExporter {
         values.put(MediaStore.Images.Media.IS_PENDING, 0)
         runCatching { resolver.update(uri, values, null, null) }
         return uri
+    }
+
+    private fun editFileName(item: GalleryItem): String {
+        val base = item.name.substringBeforeLast('.', item.name).ifEmpty { item.name }
+        return "${fileName(base)}_edit.jpg"
     }
 
     private fun fileName(hint: String): String =

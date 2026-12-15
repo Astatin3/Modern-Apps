@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.vayunmathur.library.ui.IconButton
 import com.vayunmathur.library.ui.IconCrop
 import com.vayunmathur.library.ui.IconFlip
+import com.vayunmathur.library.ui.IconPlayCircle
 import com.vayunmathur.library.ui.IconRotateLeft
 import com.vayunmathur.library.ui.IconRotateRight
 import com.vayunmathur.library.ui.IconTune
@@ -32,6 +33,9 @@ import dev.astatin3.ma.gallery.domain.EditAdjustments
  * Bottom control bar for the photo editor: rotate left/right, horizontal flip,
  * the adjustment-panel toggle and the crop toggle, with the brightness,
  * contrast and saturation sliders shown above the row while [adjusting].
+ *
+ * [onKeyFrame] is non-null only for classic XMP motion photos; it adds the
+ * key-frame picker button that chooses which clip frame becomes the still.
  *
  * Every button reports its action to the caller; the bar owns no edit state.
  * The bar is a scaffold `bottomBar`, so it applies the navigation-bar inset
@@ -47,12 +51,14 @@ internal fun EditorControls(
     onFlip: () -> Unit,
     onToggleAdjust: () -> Unit,
     onToggleCrop: () -> Unit,
+    onKeyFrame: (() -> Unit)? = null,
 ) {
     val rotateLeft = stringResource(R.string.editor_rotate_left)
     val rotateRight = stringResource(R.string.editor_rotate_right)
     val flip = stringResource(R.string.editor_flip)
     val adjust = stringResource(R.string.editor_adjust)
     val crop = stringResource(R.string.editor_crop)
+    val keyFrame = stringResource(R.string.editor_key_frame)
     Column(
         Modifier
             .fillMaxWidth()
@@ -115,6 +121,14 @@ internal fun EditorControls(
                     modifier = Modifier.clearAndSetSemantics { contentDescription = crop },
                     tint = if (cropMode) MaterialTheme.colorScheme.primary else Color.White,
                 )
+            }
+            if (onKeyFrame != null) {
+                IconButton(onClick = onKeyFrame) {
+                    IconPlayCircle(
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = keyFrame },
+                        tint = Color.White,
+                    )
+                }
             }
         }
     }

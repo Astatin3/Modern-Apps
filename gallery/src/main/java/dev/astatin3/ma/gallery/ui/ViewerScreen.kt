@@ -157,7 +157,10 @@ fun ViewerScreen(
                     item = current,
                     isFavorite = current.id in favorites,
                     canScrub = current.kind == Kind.MOTION || current.kind == Kind.BURST || clip != null,
-                    onEdit = if (current.kind == Kind.STILL) ({ onEdit(current.id) }) else null,
+                    // Classic XMP motion photos are Kind.STILL plus a probed
+                    // clip; the editor keeps the clip, so offer Edit for them
+                    // too. Video, bursts and structured motion own no still.
+                    onEdit = if (current.kind == Kind.STILL || clip != null) ({ onEdit(current.id) }) else null,
                     onBack = onBack,
                     onShare = {
                         shareItem(context, messenger, current, burstFrames, burstCover)
