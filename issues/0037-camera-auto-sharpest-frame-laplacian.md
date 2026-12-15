@@ -2,7 +2,7 @@
 
 Status: fixed
 Area: camera
-Commit: pending
+Commit: 2827be969e
 
 ## Symptom
 
