@@ -85,6 +85,7 @@ internal fun ViewerPage(
             }
         }
     var videoIsPlaying by remember(videoUri) { mutableStateOf(false) }
+    var videoControlsVisible by remember(videoUri) { mutableStateOf(true) }
     val zoom = remember(item.id) { mutableStateOf(ZoomState()) }
     val containerSize = remember { mutableStateOf(IntSize.Zero) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -133,14 +134,15 @@ internal fun ViewerPage(
                 isSettledPage = isSettledPage,
                 modifier = Modifier.fillMaxSize(),
                 onPlayingChange = { videoIsPlaying = it },
+                onControlsVisibleChange = { videoControlsVisible = it },
             )
         }
         if (isMotion) {
             LivePill(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 60.dp))
         }
-        // The seek bar already shows the total while paused, so the pill is
-        // only painted during playback, where no controls are drawn.
-        if (isVideo && videoIsPlaying && item.durationMs != null) {
+        // The seek bar already shows the total while the controls are up, so
+        // the pill is only painted during playback with the controls hidden.
+        if (isVideo && videoIsPlaying && !videoControlsVisible && item.durationMs != null) {
             DurationPill(
                 text = formatDuration(item.durationMs),
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 60.dp),

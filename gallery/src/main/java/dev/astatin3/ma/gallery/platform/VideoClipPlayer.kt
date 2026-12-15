@@ -2,6 +2,7 @@ package dev.astatin3.ma.gallery.platform
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +41,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import com.vayunmathur.library.ui.IconPlayCircle
@@ -46,6 +49,7 @@ import com.vayunmathur.library.ui.MaterialTheme
 import com.vayunmathur.library.ui.Slider
 import com.vayunmathur.library.ui.Text
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /**
  * Plays a video page over its poster, with tap-to-toggle playback and a seek bar.
@@ -63,9 +67,18 @@ import kotlinx.coroutines.delay
  * Playback never starts on its own: a tap starts it, pauses it, or (after the
  * end) restarts it from the beginning. It pauses when the page is no longer
  * settled, when the lifecycle reaches `ON_STOP`, and is released when the page
- * leaves composition. The seek bar and play affordance show only while paused;
- * while playing the page is left alone so the frame is unobstructed. Seeking is
- * committed on drag release, not on every pixel of the drag.
+ * leaves composition.
+ *
+ * The controls (play affordance and seek bar) stay up while paused, for
+ * [CONTROLS_VISIBLE_MS] after playback starts, and after any touch on the page;
+ * they hide again while playing so the frame is unobstructed.
+ *
+ * Dragging the bar scrubs live: the player pauses for the drag, seeks with
+ * [SeekParameters.CLOSEST_SYNC] so the surface renders the nearest sync frame
+ * under the thumb (throttled to [SEEK_THROTTLE_MS] and skipped for sub-frame
+ * moves), and the surface reveals on the first scrub even before playback has
+ * ever started. Release restores [SeekParameters.EXACT], seeks the final
+ * position and resumes playback if it was playing when the drag began.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -74,11 +87,28 @@ internal fun VideoClipPlayer(
     isSettledPage: Boolean,
     modifier: Modifier = Modifier,
     onPlayingChange: (Boolean) -> Unit = {},
+    onControlsVisibleChange: (Boolean) -> Unit = {},
 ) {
     val playback = rememberVideoPlayback(uri, isSettledPage, onPlayingChange)
     val player = playback.player
     var sliderValue by remember(uri) { mutableFloatStateOf(0f) }
     var isScrubbing by remember(uri) { mutableStateOf(false) }
+    var resumeAfterScrub by remember(uri) { mutableStateOf(false) }
+    var lastSeekValue by remember(uri) { mutableFloatStateOf(0f) }
+    var lastSeekAt by remember(uri) { mutableLongStateOf(0L) }
+    var controlsVisible by remember(uri) { mutableStateOf(true) }
+    var interactionTick by remember(uri) { mutableIntStateOf(0) }
+    // Controls stay up while paused, and while playing they linger for a moment
+    // after playback starts or any touch so the bar stays reachable.
+    LaunchedEffect(playback.isPlaying, interactionTick) {
+        controlsVisible = true
+        if (playback.isPlaying) {
+            delay(CONTROLS_VISIBLE_MS)
+            controlsVisible = false
+        }
+    }
+    val latestOnControlsVisibleChange by rememberUpdatedState(onControlsVisibleChange)
+    LaunchedEffect(controlsVisible) { latestOnControlsVisibleChange(controlsVisible) }
     Box(modifier) {
         if (playback.hasStarted) {
             val aspect = playback.displayAspectRatio
@@ -95,9 +125,9 @@ internal fun VideoClipPlayer(
                 )
             }
         }
-        // The tap layer sits above the surface but below the paused controls.
-        Box(Modifier.fillMaxSize().togglePlayback(player))
-        if (!playback.isPlaying) {
+        // The tap layer sits above the surface but below the controls.
+        Box(Modifier.fillMaxSize().togglePlayback(player) { interactionTick++ })
+        if (controlsVisible) {
             IconPlayCircle(
                 modifier = Modifier.align(Alignment.Center).size(72.dp),
                 tint = Color.White,
@@ -108,13 +138,39 @@ internal fun VideoClipPlayer(
                 sliderValue = sliderValue,
                 isScrubbing = isScrubbing,
                 onValueChange = { value ->
-                    isScrubbing = true
                     sliderValue = value
+                    interactionTick++
+                    if (!isScrubbing) {
+                        isScrubbing = true
+                        resumeAfterScrub = player.isPlaying
+                        player.pause()
+                        player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                        playback.hasStarted = true
+                        lastSeekValue = value
+                        lastSeekAt = SystemClock.elapsedRealtime()
+                        player.seekTo(value.toLong())
+                    } else {
+                        val now = SystemClock.elapsedRealtime()
+                        val fps = player.videoFormat?.frameRate ?: 0f
+                        val frameMs = if (fps > 0f) 1000f / fps else 0f
+                        val movedFrame = frameMs <= 0f || abs(value - lastSeekValue) >= frameMs
+                        if (movedFrame && now - lastSeekAt >= SEEK_THROTTLE_MS) {
+                            player.seekTo(value.toLong())
+                            lastSeekValue = value
+                            lastSeekAt = now
+                        }
+                    }
                 },
                 onValueChangeFinished = {
+                    player.setSeekParameters(SeekParameters.EXACT)
                     player.seekTo(sliderValue.toLong())
                     playback.positionMs = sliderValue.toLong()
                     isScrubbing = false
+                    interactionTick++
+                    if (resumeAfterScrub) {
+                        resumeAfterScrub = false
+                        player.play()
+                    }
                 },
                 modifier =
                     Modifier
@@ -240,20 +296,29 @@ private fun PauseOnStop(player: ExoPlayer) {
     }
 }
 
-/** A tap toggles playback, restarting a finished video from the beginning. */
-private fun Modifier.togglePlayback(player: ExoPlayer): Modifier =
+/**
+ * A tap toggles playback, restarting a finished video from the beginning; the
+ * touch also keeps the controls up through [onInteraction].
+ */
+private fun Modifier.togglePlayback(
+    player: ExoPlayer,
+    onInteraction: () -> Unit,
+): Modifier =
     pointerInput(player) {
-        detectTapGestures {
-            if (player.isPlaying) {
-                player.pause()
-            } else {
-                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-                player.play()
-            }
-        }
+        detectTapGestures(
+            onPress = { onInteraction() },
+            onTap = {
+                if (player.isPlaying) {
+                    player.pause()
+                } else {
+                    if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                    player.play()
+                }
+            },
+        )
     }
 
-/** Elapsed, scrubber and total for a paused video; the range is fixed at prepare. */
+/** Elapsed, scrubber and total for a video while its controls are visible. */
 @Composable
 private fun VideoSeekBar(
     positionMs: Long,
@@ -316,3 +381,9 @@ private fun VideoSize.displayAspectRatio(): Float {
 
 /** How often the elapsed label catches up with the player while playing. */
 private const val POSITION_POLL_MS = 200L
+
+/** How long the controls linger while playing after the last interaction. */
+private const val CONTROLS_VISIBLE_MS = 3_000L
+
+/** Minimum spacing between live scrub seeks, so a drag cannot flood the player. */
+private const val SEEK_THROTTLE_MS = 70L
