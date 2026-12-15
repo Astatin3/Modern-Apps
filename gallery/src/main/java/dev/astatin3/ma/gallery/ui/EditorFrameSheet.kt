@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,9 +41,11 @@ import com.vayunmathur.library.ui.IconClose
 import com.vayunmathur.library.ui.MaterialTheme
 import com.vayunmathur.library.ui.Surface
 import com.vayunmathur.library.ui.Text
+import com.vayunmathur.library.ui.TextButton
 import dev.astatin3.ma.gallery.R
 import dev.astatin3.ma.gallery.platform.FrameExtract
 import dev.astatin3.ma.gallery.platform.MotionClip
+import kotlinx.coroutines.launch
 
 /** Number of filmstrip frames the key-frame picker decodes. */
 private const val FRAME_COUNT = 10
@@ -65,6 +68,8 @@ internal fun EditorFrameSheet(
     selectedMs: Long?,
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit,
+    autoSharpest: Boolean = false,
+    onAutoSharpestChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val uri = remember(clip) { clip.uri }
@@ -88,6 +93,11 @@ internal fun EditorFrameSheet(
             (0 until FRAME_COUNT).map { clip.durationMs * it / last }
         }
     val selectedIndex = nearestIndex(selectedMs, times)
+    // The sharpest frame is scanned only on request: scoring decodes its own
+    // frames, and a clip the user did not ask about should pay nothing.
+    var scanning by remember(clip) { mutableStateOf(false) }
+    var scanMissed by remember(clip) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Box(
         Modifier
@@ -134,6 +144,65 @@ internal fun EditorFrameSheet(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    if (scanMissed) {
+                                        R.string.editor_key_frame_no_sharpest
+                                    } else {
+                                        R.string.editor_key_frame_sharpest
+                                    },
+                                ),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { onAutoSharpestChange(!autoSharpest) },
+                        ) {
+                            Text(
+                                text =
+                                    stringResource(
+                                        if (autoSharpest) {
+                                            R.string.editor_key_frame_auto_on
+                                        } else {
+                                            R.string.editor_key_frame_auto_off
+                                        },
+                                    ),
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                if (scanning) return@TextButton
+                                scanning = true
+                                scanMissed = false
+                                scope.launch {
+                                    val best = FrameExtract.sharpestFrameMs(context, uri, clip.durationMs)
+                                    scanning = false
+                                    if (best != null) {
+                                        onSelect(best)
+                                    } else {
+                                        scanMissed = true
+                                    }
+                                }
+                            },
+                            enabled = !scanning,
+                        ) {
+                            Text(
+                                text =
+                                    stringResource(
+                                        if (scanning) {
+                                            R.string.editor_key_frame_scanning
+                                        } else {
+                                            R.string.editor_key_frame_pick_sharpest
+                                        },
+                                    ),
+                            )
+                        }
+                    }
                     LazyRow(
                         modifier = Modifier.fillMaxWidth().height(72.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

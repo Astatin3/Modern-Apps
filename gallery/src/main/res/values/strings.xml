@@ -111,6 +111,12 @@
     <string name="editor_key_frame_empty">No frames to pick</string>
     <string name="editor_saved">Saved to Gallery edits</string>
     <string name="editor_save_failed">Couldn\'t save edit</string>
+    <string name="editor_key_frame_sharpest">Auto-picks the frame with the most detail</string>
+    <string name="editor_key_frame_no_sharpest">No frame could be scored; pick one by hand.</string>
+    <string name="editor_key_frame_scanning">Scanning…</string>
+    <string name="editor_key_frame_pick_sharpest">Pick sharpest</string>
+    <string name="editor_key_frame_auto_on">Auto: on</string>
+    <string name="editor_key_frame_auto_off">Auto: off</string>
     <string name="video_editor_title">Edit video</string>
     <string name="video_editor_trim">Trim</string>
     <string name="video_editor_save_failed">Couldn\'t save video</string>

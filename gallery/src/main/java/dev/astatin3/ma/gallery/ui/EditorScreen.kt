@@ -85,6 +85,8 @@ fun EditorScreen(
     onClose: () -> Unit,
     onSaved: (Uri) -> Unit,
     modifier: Modifier = Modifier,
+    autoSharpestKeyFrame: Boolean = false,
+    onAutoSharpestKeyFrameChange: (Boolean) -> Unit = {},
     painterOverride: Painter? = null,
 ) {
     val context = LocalContext.current
@@ -120,6 +122,20 @@ fun EditorScreen(
     // the saved motion photo's presentation timestamp.
     var keyFrameMs by remember(item.id) { mutableStateOf<Long?>(null) }
     var keyFrame by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    // Auto-pick: only for a motion clip the user has not already framed, and
+    // only when the setting is on; the scan itself stays off the main thread.
+    var autoScanned by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(autoSharpestKeyFrame, clip, motionItem, keyFrameMs) {
+        val motion = clip ?: return@LaunchedEffect
+        if (!autoSharpestKeyFrame || !motionItem || autoScanned || keyFrameMs != null) {
+            return@LaunchedEffect
+        }
+        if (motion.durationMs <= 0) return@LaunchedEffect
+        autoScanned = true
+        FrameExtract.sharpestFrameMs(context, motion.uri, motion.durationMs)?.let { best ->
+            keyFrameMs = best
+        }
+    }
     LaunchedEffect(keyFrameMs, clip, motionItem) {
         val motion = clip ?: return@LaunchedEffect
         val position = keyFrameMs ?: if (motionItem) 0L else return@LaunchedEffect
@@ -259,6 +275,8 @@ fun EditorScreen(
                 EditorFrameSheet(
                     clip = motion,
                     selectedMs = keyFrameMs,
+                    autoSharpest = autoSharpestKeyFrame,
+                    onAutoSharpestChange = onAutoSharpestKeyFrameChange,
                     onSelect = { ms ->
                         keyFrameMs = ms
                         frameSheetOpen = false

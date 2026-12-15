@@ -19,6 +19,7 @@ _Install: ./install gallery (dev by default)._
 - Full-screen pager viewer with zoom and iOS-style chrome (info, share, favorite, delete); motion photos show their still with a LIVE pill and never play in the viewer — a clip-file motion photo paints its own key frame instead of a still
 - Frame scrubber bottom sheet for bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
 - Lossless video editor for videos (viewer overflow → Edit): quarter-turn rotation and a trim range, saved as a new MP4 in `DCIM/Gallery edits/`; neither tool re-encodes
+- Motion key-frame sheet scores evenly spaced frames' Laplacian variance (`domain/SharpnessScore.kt`): "Pick sharpest" scores on demand, and the persisted "Auto" switch (off by default) preselects the sharpest frame when the editor opens
 - Non-destructive editor on every still and motion photo (viewer overflow → Edit): free-aspect crop, rotate, horizontal flip and brightness/contrast/saturation, saved as a new JPEG in `DCIM/Gallery edits/`; motion photos — classic XMP stills and clip-file takes alike — can pick a key frame from the clip in the editor, and saving always writes a regular photo
 - Open-with handling for images and videos: `ACTION_VIEW` intents open the requested item in the viewer as the stack root, so Back returns to the calling app
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
@@ -78,6 +79,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/platform/MotionClipTag.kt — reads the camera's motion flag from a video's trailing poster box and describes that clip for the editor's key-frame picker
 - dev/astatin3/ma/gallery/platform/VideoClipPlayer.kt — video page player: poster-over surface, tap play/pause, live-scrubbing seek bar, auto-hiding controls
 - dev/astatin3/ma/gallery/platform/BurstFrames.kt — ordered frame URIs for MediaStore and SAF bursts
+- dev/astatin3/ma/gallery/domain/SharpnessScore.kt — variance of the Laplacian over luma, the sharpest-frame ranking
 - dev/astatin3/ma/gallery/platform/FrameExtract.kt — off-main duration/frame/thumbnail reads
 - dev/astatin3/ma/gallery/platform/PhotoEditor.kt — rotate/flip → crop → colour-matrix edit of a decoded bitmap on `Dispatchers.Default`
 - dev/astatin3/ma/gallery/platform/ItemUris.kt — item id → content URI + MIME type
