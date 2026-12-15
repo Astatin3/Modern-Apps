@@ -18,6 +18,7 @@ import dev.astatin3.ma.camera.domain.PanoInfo
 import dev.astatin3.ma.camera.domain.PanoXmp
 import dev.astatin3.ma.camera.domain.SphereOrientation
 import dev.astatin3.ma.camera.domain.SphereWaypoints
+import dev.astatin3.ma.camera.domain.StillFormatRouting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,7 +50,10 @@ data class GuideDot(
  * [StitchNative] Rust stitcher (OpenCV-free). Panorama and photo-sphere share the
  * exact same capture + stitch path; only the dot layout and GPano tag differ.
  */
-class PanoramaEngine(private val context: Context) : SensorEventListener {
+class PanoramaEngine(
+    private val context: Context,
+    private val jpegQuality: () -> Int = { StillFormatRouting.JPEG_QUALITY },
+) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -168,8 +172,8 @@ class PanoramaEngine(private val context: Context) : SensorEventListener {
         private const val FULL_CIRCLE_DEGREES_INT = 360
 
         // Frames are captured at full analysis resolution and stored
-        // JPEG-compressed (decoded one at a time by the native stitcher).
-        private const val JPEG_QUALITY = 92
+        // JPEG-compressed with the user's JPEG quality (decoded one at a
+        // time by the native stitcher).
         // A frame is captured when the reticle is within this of a dot and steady.
         private const val ALIGNMENT_THRESHOLD_DEGREES = 3f
         private const val PITCH_THRESHOLD_DEGREES = 5f
@@ -320,7 +324,7 @@ class PanoramaEngine(private val context: Context) : SensorEventListener {
     private fun compressFrame(frame: Bitmap, rotated: Bitmap): ByteArray? {
         val baos = ByteArrayOutputStream()
         val ok = try {
-            rotated.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, baos)
+            rotated.compress(Bitmap.CompressFormat.JPEG, jpegQuality(), baos)
         } catch (_: Exception) {
             false
         }
@@ -563,7 +567,7 @@ class PanoramaEngine(private val context: Context) : SensorEventListener {
         val tComp = System.currentTimeMillis()
 
         val baos = ByteArrayOutputStream()
-        val ok = result.bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, baos)
+        val ok = result.bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality(), baos)
         val cw = result.bitmap.width
         val ch = result.bitmap.height
         result.bitmap.recycle()

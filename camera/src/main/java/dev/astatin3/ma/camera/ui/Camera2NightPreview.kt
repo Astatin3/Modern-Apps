@@ -59,13 +59,14 @@ import dev.astatin3.ma.camera.platform.camera2.PreviewSurfaceEvent
 internal fun Camera2NightPreview(
     cameraId: String,
     lensFacing: LensFacing?,
+    stillSize: FrameSize? = null,
     onSessionChanged: (Camera2ExtensionSession?) -> Unit = {},
     onError: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val sessionHolder = remember(cameraId, lensFacing) {
-        Camera2NightPreviewSession(context, lensFacing, onError)
+    val sessionHolder = remember(cameraId, lensFacing, stillSize) {
+        Camera2NightPreviewSession(context, lensFacing, onError, stillSize)
     }
 
     DisposableEffect(sessionHolder) {
@@ -106,6 +107,7 @@ private class Camera2NightPreviewSession(
     context: Context,
     lensFacing: LensFacing?,
     onError: (String) -> Unit = {},
+    requestedStillSize: FrameSize? = null,
 ) {
     val executor = Camera2Executor("Camera2NightPreview-${lensFacing?.name ?: "unknown"}")
     val session: Camera2ExtensionSession?
@@ -150,6 +152,7 @@ private class Camera2NightPreviewSession(
                                 errorGate.report(message)
                             }
                         },
+                        requestedStillSize = requestedStillSize,
                     )
                 }
             }

@@ -75,7 +75,12 @@ internal fun CameraViewModel.runStartupSequence() {
     // not enumerate encoders or read HAL characteristics while the viewfinder
     // is live. Rebuilt whenever the facing or the selected codec changes.
     viewModelScope.launch {
-        combine(selectedLensMutable, lensFacingMutable, bindTimeSettings) { lens, facingRaw, settings ->
+        combine(
+            selectedLensMutable,
+            lensFacingMutable,
+            bindTimeSettings,
+            videoQualitySelectionMutable,
+        ) { lens, facingRaw, settings, quality ->
             val facing = lens?.facing ?: if (
                 facingRaw == android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT
             ) {
@@ -83,14 +88,21 @@ internal fun CameraViewModel.runStartupSequence() {
             } else {
                 LensFacing.BACK
             }
-            facing to settings.videoCodec
+            Triple(facing, settings.videoCodec, quality)
         }
             .distinctUntilChanged()
-            .collectLatest { (facing, codec) ->
+            .collectLatest { (facing, codec, quality) ->
                 val manager = app.getSystemService(android.hardware.camera2.CameraManager::class.java)
                     ?: return@collectLatest
                 withContext(Dispatchers.Default) {
-                    buildRecordingPlan(manager, facing, codec)
+                    // Codec changes can leave the preview session bound;
+                    // refresh the encoder-dependent video menu here so it
+                    // never advertises options for the previous codec.
+                    activeCamera2Session?.characteristics?.let { snapshot ->
+                        videoQualityOptionsMutable.value =
+                            supportedVideoQualityOptions(snapshot, codec)
+                    }
+                    buildRecordingPlan(manager, facing, codec, quality)
                 }?.let { cachedRecordingPlan = it }
             }
     }

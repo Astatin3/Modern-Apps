@@ -22,16 +22,16 @@ import com.vayunmathur.library.ui.animatedFloat
 import com.vayunmathur.library.ui.findActivity
 import com.vayunmathur.library.util.NavBackStack
 import dev.astatin3.ma.camera.Route
-import dev.astatin3.ma.camera.data.cycleAspectRatio
+import dev.astatin3.ma.camera.data.setAspectRatio
 import dev.astatin3.ma.camera.data.setFlashMode
+import dev.astatin3.ma.camera.data.setStillSize
 import dev.astatin3.ma.camera.data.setTimerDuration
+import dev.astatin3.ma.camera.data.setVideoQuality
 import dev.astatin3.ma.camera.data.toggleGrid
 import dev.astatin3.ma.camera.data.toggleLevel
 import dev.astatin3.ma.camera.data.toggleTorch
 import dev.astatin3.ma.camera.platform.CameraMode
 import dev.astatin3.ma.camera.platform.CameraViewModel
-import dev.astatin3.ma.camera.platform.FlashMode
-import dev.astatin3.ma.camera.platform.TimerDuration
 import dev.astatin3.ma.camera.platform.capturePhotoForResult
 import dev.astatin3.ma.camera.platform.setQrResult
 import dev.astatin3.ma.camera.platform.startPanorama
@@ -131,33 +131,25 @@ fun CameraScreen(
                     isVideoType = state.isVideoType,
                     micMuted = state.micMuted,
                     timerDuration = state.timerDuration,
-                    onFlashToggle = {
-                        if (state.torchEnabled) {
-                            viewModel.toggleTorch()
-                        } else {
-                            val next = when (state.flashMode) {
-                                FlashMode.OFF -> FlashMode.ON
-                                FlashMode.ON -> FlashMode.AUTO
-                                FlashMode.AUTO -> FlashMode.OFF
-                            }
-                            viewModel.setFlashMode(next)
-                        }
+                    videoQualityOptions = state.videoQualityOptions,
+                    videoQuality = state.videoQuality,
+                    stillSizeOptions = state.stillSizeOptions,
+                    stillSize = state.stillSize,
+                    onFlashChange = { mode ->
+                        // The torch is a live preview override; picking a
+                        // still-flash mode means the user wants that mode,
+                        // so clear the override first.
+                        if (state.torchEnabled) viewModel.toggleTorch()
+                        viewModel.setFlashMode(mode)
                     },
                     onTorchToggle = { viewModel.toggleTorch() },
                     onGridToggle = { viewModel.toggleGrid() },
                     onLevelToggle = { viewModel.toggleLevel() },
-                    onAspectCycle = { viewModel.cycleAspectRatio() },
+                    onAspectChange = { viewModel.setAspectRatio(it) },
                     onMicToggle = { viewModel.toggleMicMuted() },
-                    onTimerCycle = {
-                        val next = when (state.timerDuration) {
-                            TimerDuration.NONE -> TimerDuration.ONE
-                            TimerDuration.ONE -> TimerDuration.THREE
-                            TimerDuration.THREE -> TimerDuration.FIVE
-                            TimerDuration.FIVE -> TimerDuration.TEN
-                            TimerDuration.TEN -> TimerDuration.NONE
-                        }
-                        viewModel.setTimerDuration(next)
-                    },
+                    onTimerChange = { viewModel.setTimerDuration(it) },
+                    onVideoQualityChange = { viewModel.setVideoQuality(it) },
+                    onStillSizeChange = { viewModel.setStillSize(it) },
                     iconRotation = animatedRotation
                 )
 

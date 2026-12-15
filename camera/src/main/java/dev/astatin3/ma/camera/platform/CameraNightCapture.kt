@@ -101,7 +101,7 @@ internal suspend fun CameraViewModel.finishNightMerge(uri: Uri) {
  */
 internal suspend fun CameraViewModel.mergeNightFrames(frames: List<Bitmap>): Uri? {
     val merged = try {
-        NightCaptureEngine.merge(frames)
+        NightCaptureEngine.merge(frames, jpegQualityMutable.value)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Throwable) {
@@ -176,6 +176,7 @@ internal fun CameraViewModel.captureNightBurst(
         attempted++
         session.capture(
             mirrored = mirrorCaptures,
+            jpegQuality = jpegQualityMutable.value,
             callback = object : dev.astatin3.ma.camera.platform.camera2.Camera2Session.StillCallback {
                 override fun onStillCaptured(still: dev.astatin3.ma.camera.platform.camera2.CapturedStill) {
                     val bmp = decodeNightFrame(still)

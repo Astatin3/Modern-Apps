@@ -51,6 +51,14 @@ suspend fun CameraViewModel.refreshCapabilities(lensId: String?) {
 
     withContext(Dispatchers.Default) {
         refreshNightExtensionUsable(cameraModeMutable.value)
+        // The resolution menus are lens+encoder capabilities, so refresh
+        // them at the same bind that republishes zoom/flash. Both probes are
+        // HAL/MediaCodecList reads and must stay off the main thread.
+        videoQualityOptionsMutable.value =
+            supportedVideoQualityOptions(snapshot, videoCodecMutable.value)
+        stillSizeOptionsMutable.value =
+            dev.astatin3.ma.camera.platform.camera2.StreamSelection
+                .jpegSizesLargestFirst(snapshot)
     }
 
     lensCapabilitiesMutable.value = LensCapabilities(

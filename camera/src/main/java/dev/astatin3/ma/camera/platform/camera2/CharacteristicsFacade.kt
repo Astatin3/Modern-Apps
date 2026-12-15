@@ -27,6 +27,12 @@ import dev.astatin3.ma.camera.domain.LensFacing
 data class FormatSummary(
     val format: Int,
     val sizes: List<Size>,
+    /**
+     * `getOutputMinFrameDuration` per size, when the HAL reports one.
+     * Empty for fakes built from plain sizes, which then impose no
+     * per-size frame-rate restriction.
+     */
+    val minFrameDurationNanosBySize: Map<Size, Long> = emptyMap(),
 ) {
     val maxSize: Size? get() = sizes.maxWithOrNull(compareBy({ it.width * it.height }, { it.width }))
     val sizeCount: Int get() = sizes.size
@@ -61,12 +67,21 @@ data class StreamConfigSummary(
         fun fromMap(map: StreamConfigurationMap?): StreamConfigSummary {
             if (map == null) return EMPTY
             val byFormat = map.outputFormats.associateWith { format ->
-                runCatching { map.getOutputSizes(format)?.toList().orEmpty() }.getOrDefault(emptyList())
+                val sizes = runCatching {
+                    map.getOutputSizes(format)?.toList().orEmpty()
+                }.getOrDefault(emptyList())
+                val durations = sizes.mapNotNull { size ->
+                    runCatching { map.getOutputMinFrameDuration(format, size) }
+                        .getOrNull()
+                        ?.takeIf { it > 0 }
+                        ?.let { size to it }
+                }.toMap()
+                FormatSummary(format, sizes, durations)
             }
             val textureSizes = runCatching {
                 map.getOutputSizes(android.graphics.SurfaceTexture::class.java)?.toList().orEmpty()
             }.getOrDefault(emptyList())
-            return fromSizes(byFormat, textureSizes)
+            return StreamConfigSummary(byFormat, textureSizes)
         }
     }
 }

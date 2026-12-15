@@ -130,11 +130,16 @@ internal fun CameraViewModel.tryCaptureCamera2Still(): Boolean {
     // an unsupported lens falls back to plain JPEG inside the session.
     val ultraHdrRequested = UltraHdrIntentPolicy.wantsUltraHdr(session.ultraHdrSupportedJpegR)
     if (StillEnginePolicy.usesRing(ringInput)) {
-        session.captureFromRing(callback = stillCallback, mirrored = mirrored)
+        session.captureFromRing(
+            callback = stillCallback,
+            mirrored = mirrored,
+            jpegQuality = jpegQualityMutable.value,
+        )
     } else {
         session.capture(
             mirrored = mirrored, callback = stillCallback,
             ultraHdrRequested = ultraHdrRequested,
+            jpegQuality = jpegQualityMutable.value,
         )
     }
     return true

@@ -90,14 +90,16 @@ internal object StillEncoder {
                     // JPEG under an AVIF decision: the caller writes only
                     // a Normal orientation for baked output.
                     return EncodedStill(
-                        encodeJpeg(upright), StillFormat.JPEG, orientationBaked = true,
+                        encodeJpeg(upright, jpegQualityMutable.value),
+                        StillFormat.JPEG,
+                        orientationBaked = true,
                     )
                 } finally {
                     if (upright !== bitmap) upright.recycle()
                 }
             }
         }
-        return EncodedStill(encodeJpeg(bitmap), StillFormat.JPEG)
+        return EncodedStill(encodeJpeg(bitmap, jpegQualityMutable.value), StillFormat.JPEG)
     }
 
     private fun encodeAvif(bitmap: Bitmap, exifTiff: ByteArray): ByteArray? {
@@ -138,9 +140,9 @@ internal object StillEncoder {
         return encoded
     }
 
-    private fun encodeJpeg(bitmap: Bitmap): ByteArray =
+    private fun encodeJpeg(bitmap: Bitmap, quality: Int): ByteArray =
         ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, StillFormatRouting.JPEG_QUALITY, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
             out.toByteArray()
         }
 }

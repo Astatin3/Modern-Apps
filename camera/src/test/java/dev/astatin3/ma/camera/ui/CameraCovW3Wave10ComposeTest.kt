@@ -71,8 +71,11 @@ class CameraCovW3Wave10ComposeTest {
                 gridEnabled = true, levelEnabled = true, aspectRatio = AspectRatioOption.RATIO_16_9,
                 stillCropEnabled = true, isPhotoType = true, isVideoType = false,
                 micMuted = false, timerDuration = TimerDuration.TEN,
-                onFlashToggle = {}, onTorchToggle = {}, onGridToggle = {}, onLevelToggle = {},
-                onAspectCycle = {}, onMicToggle = {}, onTimerCycle = {}, iconRotation = 90f,
+                videoQualityOptions = emptyList(), videoQuality = null,
+                stillSizeOptions = emptyList(), stillSize = null,
+                onFlashChange = {}, onTorchToggle = {}, onGridToggle = {}, onLevelToggle = {},
+                onAspectChange = {}, onMicToggle = {}, onTimerChange = {},
+                onVideoQualityChange = {}, onStillSizeChange = {}, iconRotation = 90f,
             )
         }
         rule.waitForIdle()
@@ -87,8 +90,11 @@ class CameraCovW3Wave10ComposeTest {
                 gridEnabled = false, levelEnabled = false, aspectRatio = AspectRatioOption.RATIO_4_3,
                 stillCropEnabled = false, isPhotoType = false, isVideoType = true,
                 micMuted = true, timerDuration = TimerDuration.NONE,
-                onFlashToggle = {}, onTorchToggle = {}, onGridToggle = {}, onLevelToggle = {},
-                onAspectCycle = {}, onMicToggle = {}, onTimerCycle = {}, iconRotation = 0f,
+                videoQualityOptions = emptyList(), videoQuality = null,
+                stillSizeOptions = emptyList(), stillSize = null,
+                onFlashChange = {}, onTorchToggle = {}, onGridToggle = {}, onLevelToggle = {},
+                onAspectChange = {}, onMicToggle = {}, onTimerChange = {},
+                onVideoQualityChange = {}, onStillSizeChange = {}, iconRotation = 0f,
             )
         }
         rule.waitForIdle()
@@ -102,8 +108,11 @@ class CameraCovW3Wave10ComposeTest {
                 gridEnabled = false, levelEnabled = true, aspectRatio = AspectRatioOption.RATIO_1_1,
                 stillCropEnabled = true, isPhotoType = true, isVideoType = false,
                 micMuted = false, timerDuration = TimerDuration.THREE,
-                onFlashToggle = {}, onTorchToggle = {}, onGridToggle = {}, onLevelToggle = {},
-                onAspectCycle = {}, onMicToggle = {}, onTimerCycle = {}, iconRotation = 270f,
+                videoQualityOptions = emptyList(), videoQuality = null,
+                stillSizeOptions = emptyList(), stillSize = null,
+                onFlashChange = {}, onTorchToggle = {}, onGridToggle = {}, onLevelToggle = {},
+                onAspectChange = {}, onMicToggle = {}, onTimerChange = {},
+                onVideoQualityChange = {}, onStillSizeChange = {}, iconRotation = 270f,
             )
         }
         rule.waitForIdle()

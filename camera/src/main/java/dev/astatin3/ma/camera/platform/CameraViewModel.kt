@@ -196,6 +196,27 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     internal val photoFormatMutable = MutableStateFlow(PhotoFormat.JPEG)
     val photoFormat = photoFormatMutable.asStateFlow()
 
+    internal val jpegQualityMutable =
+        MutableStateFlow(dev.astatin3.ma.camera.domain.StillFormatRouting.JPEG_QUALITY)
+    val jpegQuality = jpegQualityMutable.asStateFlow()
+
+    // Stored recording resolution/fps request; null keeps the highest
+    // supported option (the pre-dropdown behaviour).
+    internal val videoQualitySelectionMutable =
+        MutableStateFlow<dev.astatin3.ma.camera.domain.VideoQualityOption?>(null)
+    val videoQualitySelection = videoQualitySelectionMutable.asStateFlow()
+    internal val videoQualityOptionsMutable =
+        MutableStateFlow<List<dev.astatin3.ma.camera.domain.VideoQualityOption>>(emptyList())
+    val videoQualityOptions = videoQualityOptionsMutable.asStateFlow()
+
+    // Stored still JPEG size request; null keeps the largest advertised.
+    internal val stillSizeSelectionMutable =
+        MutableStateFlow<dev.astatin3.ma.camera.platform.camera2.FrameSize?>(null)
+    val stillSizeSelection = stillSizeSelectionMutable.asStateFlow()
+    internal val stillSizeOptionsMutable =
+        MutableStateFlow<List<dev.astatin3.ma.camera.platform.camera2.FrameSize>>(emptyList())
+    val stillSizeOptions = stillSizeOptionsMutable.asStateFlow()
+
     // The single Motion Photo setting: OFF or a clip length (issue #712).
     // Default THREE (on, 3s ≈ the old ~1.5s-12-frame buffer) preserves the
     // pre-dropdown behaviour: eligible plain stills divert to Motion Photo
@@ -484,7 +505,7 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
         resultOutputUri = outputUri
     }
 
-    internal val panoramaEngine = PanoramaEngine(app)
+    internal val panoramaEngine = PanoramaEngine(app) { jpegQualityMutable.value }
 
     // Guards panorama stitching so a second stop request can't start a concurrent stitch.
     // Written from CameraVideoRecording.kt's finishPanoramaSweep() extension.

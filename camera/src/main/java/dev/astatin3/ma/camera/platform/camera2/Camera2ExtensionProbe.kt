@@ -70,7 +70,11 @@ object Camera2ExtensionProbe {
     const val NIGHT_MODE: Int = CameraExtensionCharacteristics.EXTENSION_NIGHT
 
     /** Probes [mode] on [snapshot]; pure and deterministic. */
-    fun probe(snapshot: LensCharacteristicsSnapshot, mode: Int): ExtensionProbeResult {
+    fun probe(
+        snapshot: LensCharacteristicsSnapshot,
+        mode: Int,
+        requestedStillSize: FrameSize? = null,
+    ): ExtensionProbeResult {
         if (!snapshot.hasExtension(mode)) {
             return ExtensionProbeResult(
                 mode = mode,
@@ -97,11 +101,13 @@ object Camera2ExtensionProbe {
                     "(preview=${previewSizes.size}, jpeg=${jpegSizes.size})",
             )
         }
-        // Still: largest advertised JPEG (extension stills are the saved
+        // Still: the stored JPEG size when this extension advertises it,
+        // else the largest advertised (extension stills are the saved
         // image; CameraX's ImageCapture likewise takes the max still size).
-        val still = jpegSizes.maxWithOrNull(
-            compareBy({ it.area }, { it.width }, { it.height }),
-        )
+        val still = requestedStillSize?.takeIf { it in jpegSizes }
+            ?: jpegSizes.maxWithOrNull(
+                compareBy({ it.area }, { it.width }, { it.height }),
+            )
         // Preview: largest advertised preview size; the session re-selects
         // against the actual surface size at open time.
         val preview = previewSizes.maxWithOrNull(
@@ -121,6 +127,9 @@ object Camera2ExtensionProbe {
     }
 
     /** Probes `EXTENSION_NIGHT` on [snapshot]. */
-    fun probeNight(snapshot: LensCharacteristicsSnapshot): ExtensionProbeResult =
-        probe(snapshot, NIGHT_MODE)
+    fun probeNight(
+        snapshot: LensCharacteristicsSnapshot,
+        requestedStillSize: FrameSize? = null,
+    ): ExtensionProbeResult =
+        probe(snapshot, NIGHT_MODE, requestedStillSize)
 }

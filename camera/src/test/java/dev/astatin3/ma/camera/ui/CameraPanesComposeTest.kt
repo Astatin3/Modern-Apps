@@ -26,7 +26,8 @@ class CameraPanesComposeTest {
     @get:Rule val rule = createComposeRule()
 
     @Test fun topBarPhotoControlsInvokeCallbacks() {
-        var flash = 0; var grid = 0; var aspect = 0
+        var flash = 0; var grid = 0
+        var aspect: AspectRatioOption? = null
         rule.setContent {
             CameraTopBar(
                 flashMode = FlashMode.AUTO, torchEnabled = false, hasFlashUnit = true,
@@ -34,14 +35,18 @@ class CameraPanesComposeTest {
                 aspectRatio = AspectRatioOption.RATIO_4_3, stillCropEnabled = true,
                 isPhotoType = true, isVideoType = false, micMuted = false,
                 timerDuration = TimerDuration.NONE,
-                onFlashToggle = { flash++ }, onTorchToggle = {}, onGridToggle = { grid++ },
-                onLevelToggle = {}, onAspectCycle = { aspect++ }, onMicToggle = {},
-                onTimerCycle = {}, iconRotation = 0f,
+                videoQualityOptions = emptyList(), videoQuality = null,
+                stillSizeOptions = emptyList(), stillSize = null,
+                onFlashChange = { flash++ }, onTorchToggle = {}, onGridToggle = { grid++ },
+                onLevelToggle = {}, onAspectChange = { aspect = it }, onMicToggle = {},
+                onTimerChange = {}, onVideoQualityChange = {}, onStillSizeChange = {},
+                iconRotation = 0f,
             )
         }
         rule.onNodeWithText("4:3").assertIsDisplayed()
         rule.onNodeWithText("4:3").performClick()
-        assertEquals(1, aspect)
+        rule.onNodeWithText("16:9").performClick()
+        assertEquals(AspectRatioOption.RATIO_16_9, aspect)
         assertTrue(flash == 0 && grid == 0)
     }
 
@@ -53,9 +58,12 @@ class CameraPanesComposeTest {
                 aspectRatio = AspectRatioOption.RATIO_16_9, stillCropEnabled = false,
                 isPhotoType = false, isVideoType = true, micMuted = true,
                 timerDuration = TimerDuration.THREE,
-                onFlashToggle = {}, onTorchToggle = {}, onGridToggle = {},
-                onLevelToggle = {}, onAspectCycle = {}, onMicToggle = {},
-                onTimerCycle = {}, iconRotation = 90f,
+                videoQualityOptions = emptyList(), videoQuality = null,
+                stillSizeOptions = emptyList(), stillSize = null,
+                onFlashChange = {}, onTorchToggle = {}, onGridToggle = {},
+                onLevelToggle = {}, onAspectChange = {}, onMicToggle = {},
+                onTimerChange = {}, onVideoQualityChange = {}, onStillSizeChange = {},
+                iconRotation = 90f,
             )
         }
         assertTrue(rule.onRoot().fetchSemanticsNode() != null)

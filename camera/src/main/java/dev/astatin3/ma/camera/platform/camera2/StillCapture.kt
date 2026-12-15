@@ -5,6 +5,7 @@ import dev.astatin3.ma.camera.domain.FlashModePolicy
 import dev.astatin3.ma.camera.domain.FlashResolution
 import dev.astatin3.ma.camera.domain.FlashSetting
 import dev.astatin3.ma.camera.domain.LensFacing
+import dev.astatin3.ma.camera.domain.StillFormatRouting
 
 /**
  * Camera2 migration Phase 4a: plain single stills on the Camera2 session.
@@ -137,6 +138,8 @@ data class ResolvedStillParams(
     val noiseReductionMode: Int = android.hardware.camera2.CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
     val edgeMode: Int = android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY,
     val tonemapMode: Int? = null,
+    /** `JPEG_QUALITY` written into the capture request (1..100). */
+    val jpegQuality: Int = StillFormatRouting.JPEG_QUALITY,
 )
 
 object StillCapturePlanner {
@@ -187,6 +190,7 @@ object StillCapturePlanner {
         snapshot: LensCharacteristicsSnapshot,
         displayRotationDegrees: Int = 0,
         mirrored: Boolean = false,
+        jpegQuality: Int = StillFormatRouting.JPEG_QUALITY,
     ): ResolvedStillParams {
         val preview = Camera2Controls.resolve(state, snapshot)
         val facing = snapshot.lensFacing ?: LensFacing.BACK
@@ -223,6 +227,7 @@ object StillCapturePlanner {
             noiseReductionMode = preview.noiseReductionMode,
             edgeMode = preview.edgeMode,
             tonemapMode = preview.tonemapMode,
+            jpegQuality = jpegQuality,
         )
     }
 }

@@ -87,7 +87,7 @@ internal fun CameraViewModel.saveProcessedStill(
     val started = android.os.SystemClock.elapsedRealtime()
     val exifTiff = if (photoFormatMutable.value == dev.astatin3.ma.camera.platform.PhotoFormat.AVIF) {
         val carrier = java.io.ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, StillFormatRouting.JPEG_QUALITY, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, jpegQualityMutable.value, out)
             out.toByteArray()
         }
         buildAvifExifTiff(sourceJpeg, carrier)

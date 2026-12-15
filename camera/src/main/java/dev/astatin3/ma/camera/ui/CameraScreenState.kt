@@ -9,9 +9,12 @@ import dev.astatin3.ma.camera.platform.AspectRatioOption
 import dev.astatin3.ma.camera.platform.CameraMode
 import dev.astatin3.ma.camera.platform.CameraViewModel
 import dev.astatin3.ma.camera.platform.FlashMode
+import dev.astatin3.ma.camera.domain.VideoQualityOption
+import dev.astatin3.ma.camera.domain.clampVideoQualityOption
 import dev.astatin3.ma.camera.platform.TimerDuration
 import dev.astatin3.ma.camera.platform.VideoCodec
 import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
+import dev.astatin3.ma.camera.platform.camera2.FrameSize
 
 /**
  * All UI state read by [CameraScreen], collected from [CameraViewModel] flows in one
@@ -90,6 +93,14 @@ import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
     val camera2NightFallbackBindKey: String? = null,
     /** True while a Camera2 recording engine owns the camera. */
     val camera2Recording: Boolean = false,
+    /** Stored recording resolution/fps request; null = highest supported. */
+    val videoQualitySelection: VideoQualityOption? = null,
+    /** Usable resolution/fps menu entries for the bound lens + codec. */
+    val videoQualityOptions: List<VideoQualityOption> = emptyList(),
+    /** Stored still JPEG size request; null = largest advertised. */
+    val stillSizeSelection: FrameSize? = null,
+    /** Usable JPEG sizes, largest first. */
+    val stillSizeOptions: List<FrameSize> = emptyList(),
 ) {
     var activeSetting by activeSettingState
     var maskBitmap by maskBitmapState
@@ -187,6 +198,15 @@ import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
                 null
             }
         }
+
+    /** The option the menu should check and the next recording will use. */
+    val videoQuality: VideoQualityOption?
+        get() = clampVideoQualityOption(videoQualitySelection, videoQualityOptions)
+
+    /** The JPEG size the menu should check and the next still will request. */
+    val stillSize: FrameSize?
+        get() = stillSizeSelection?.takeIf { it in stillSizeOptions }
+            ?: stillSizeOptions.firstOrNull()
 
     val previewAspectRatio get() = when {
         // The still crop only exists on the photo sessions (PHOTO/PORTRAIT ImageCapture).

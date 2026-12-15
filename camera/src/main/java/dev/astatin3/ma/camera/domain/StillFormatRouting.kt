@@ -13,8 +13,11 @@ enum class StillFormat {
  */
 object StillFormatRouting {
 
-    /** JPEG quality used for the platform/Bitmap JPEG fallback path. */
+    /** Default JPEG quality used when the user has not chosen one. */
     const val JPEG_QUALITY = 95
+
+    /** Selectable JPEG qualities, highest first. */
+    val JPEG_QUALITY_OPTIONS = listOf(100, 95, 90, 85, 80)
 
     /** AVIF quality (ravif scale 1..100) for the native encoder. */
     const val AVIF_QUALITY = 80f

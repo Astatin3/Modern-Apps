@@ -85,6 +85,7 @@ internal fun CameraPreviewSurface(
             Camera2NightPreview(
                 cameraId = nightCamera2Id,
                 lensFacing = state.selectedLens?.facing,
+                stillSize = state.stillSizeSelection,
                 onSessionChanged = { session ->
                     viewModel.registerCamera2ExtensionSession(session)
                 },
@@ -125,6 +126,8 @@ internal fun CameraPreviewSurface(
             analysisConsumer = viewModel.camera2AnalysisConsumer(),
             motionPhotoEnabled = motionPhotoEnabled,
             videoCodec = state.videoCodec,
+            videoQuality = state.videoQualitySelection,
+            requestedStillSize = state.stillSizeSelection,
             onBindRequested = { viewModel.noteCamera2BindRequested() },
             modifier = previewModifier,
         )

@@ -3,6 +3,7 @@ package dev.astatin3.ma.camera.platform
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.graphics.createBitmap
+import dev.astatin3.ma.camera.domain.StillFormatRouting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -47,7 +48,6 @@ object NightCaptureEngine {
     private const val CHANNEL_MAX_FLOAT = 255f
     private const val CHANNEL_MIN = 0
     private const val CHANNEL_MAX_INT = 255
-    private const val NIGHT_JPEG_QUALITY = 95
     private const val RGBA_BYTES_PER_PIXEL = 4
     private const val MAX_FRAME_SIDE_PX = 20000
 
@@ -79,7 +79,10 @@ object NightCaptureEngine {
      * Aligns and merges [burst] into a single brightened bitmap. Falls back to the
      * middle frame if native align/merge is unavailable. Runs off the main thread.
      */
-    suspend fun merge(burst: List<Bitmap>): Bitmap? = withContext(Dispatchers.Default) {
+    suspend fun merge(
+        burst: List<Bitmap>,
+        jpegQuality: Int = StillFormatRouting.JPEG_QUALITY,
+    ): Bitmap? = withContext(Dispatchers.Default) {
         if (burst.isEmpty()) return@withContext null
         // Downscaled copies owned by this call (identity-distinct from caller frames).
         val owned = mutableListOf<Bitmap>()
@@ -94,7 +97,7 @@ object NightCaptureEngine {
                 downscaleForMerge(frame).also { if (it !== frame) owned.add(it) }
             }
 
-            val merged = alignAndMergeNative(sized)
+            val merged = alignAndMergeNative(sized, jpegQuality)
             val source = merged ?: sized[sized.size / 2]
 
             val w = source.width
@@ -158,7 +161,7 @@ object NightCaptureEngine {
     }
 
     /** Lossless RGBA path -> Rust (no double JPEG), fallback to old JPEG path. */
-    private fun alignAndMergeNative(burst: List<Bitmap>): Bitmap? {
+    private fun alignAndMergeNative(burst: List<Bitmap>, jpegQuality: Int): Bitmap? {
         if (!StitchNative.isAvailable) return null
         // First try lossless RGBA session (no double JPEG quality loss)
         tryLosslessRgba(burst)?.let { return it }
@@ -168,7 +171,7 @@ object NightCaptureEngine {
             try {
                 for (f in burst) {
                     val baos = java.io.ByteArrayOutputStream()
-                    f.compress(Bitmap.CompressFormat.JPEG, NIGHT_JPEG_QUALITY, baos)
+                    f.compress(Bitmap.CompressFormat.JPEG, jpegQuality, baos)
                     StitchNative.addFrame(handle, baos.toByteArray(), 0f, 0f, 0f)
                 }
                 val jpeg = StitchNative.merge(handle) ?: return null

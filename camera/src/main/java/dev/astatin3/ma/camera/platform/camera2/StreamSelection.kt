@@ -3,6 +3,7 @@ package dev.astatin3.ma.camera.platform.camera2
 import android.graphics.ImageFormat
 import android.util.Size
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Camera2 migration Phase 2: deterministic preview stream selection from the
@@ -24,8 +25,20 @@ data class FrameSize(val width: Int, val height: Int) {
 
     fun toSize(): Size = Size(width, height)
 
+    /** Stable preference encoding, e.g. `4608x3456`. */
+    fun encode(): String = "${width}x$height"
+
     companion object {
         fun from(size: Size): FrameSize = FrameSize(size.width, size.height)
+
+        /** Parses [encode] output; null for malformed or degenerate values. */
+        fun parse(raw: String?): FrameSize? {
+            val parts = raw?.split('x') ?: return null
+            if (parts.size != 2) return null
+            val width = parts[0].toIntOrNull()?.takeIf { it > 0 } ?: return null
+            val height = parts[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+            return FrameSize(width, height)
+        }
     }
 }
 
@@ -130,14 +143,34 @@ object StreamSelection {
             .map { FrameSize.from(it) }.distinct()
 
     /**
-     * The JPEG still size to configure: the largest the HAL offers (ties on
-     * width, then height), matching CameraX's default highest-resolution
-     * still. Null when the lens reports no JPEG sizes — preview still
-     * works, still capture is unavailable ([StillEnginePolicy] excludes it).
+     * The JPEG still size to configure: [requested] when the HAL offers it
+     * exactly, else the largest advertised (ties on width, then height).
+     * Null when the lens reports no JPEG sizes — preview still works, still
+     * capture is unavailable ([StillEnginePolicy] excludes it).
      */
-    fun selectJpegSize(snapshot: LensCharacteristicsSnapshot): FrameSize? =
+    fun selectJpegSize(
+        snapshot: LensCharacteristicsSnapshot,
+        requested: FrameSize? = null,
+    ): FrameSize? {
+        val sizes = supportedJpegSizes(snapshot)
+        return requested?.takeIf { it in sizes }
+            ?: sizes.maxWithOrNull(compareBy({ it.area }, { it.width }, { it.height }))
+    }
+
+    /** Still sizes ordered largest first for the resolution menu. */
+    fun jpegSizesLargestFirst(snapshot: LensCharacteristicsSnapshot): List<FrameSize> =
         supportedJpegSizes(snapshot)
-            .maxWithOrNull(compareBy({ it.area }, { it.width }, { it.height }))
+            .sortedWith(
+                compareByDescending<FrameSize> { it.area }
+                    .thenByDescending { it.width }
+                    .thenByDescending { it.height },
+            )
+
+    /** Short still-size label, e.g. `16MP` (rounded to the nearest megapixel). */
+    fun megapixelLabel(size: FrameSize): String {
+        val megapixels = (size.area / 1_000_000.0).roundToInt().coerceAtLeast(1)
+        return "${megapixels}MP"
+    }
 
     /** Supported JPEG_R (Ultra HDR) still sizes in facade order. */
     fun supportedJpegRSizes(snapshot: LensCharacteristicsSnapshot): List<FrameSize> =
@@ -145,14 +178,19 @@ object StreamSelection {
             .map { FrameSize.from(it) }.distinct()
 
     /**
-     * The JPEG_R still size to configure: the largest advertised, matching
-     * [selectJpegSize]. Null when the lens reports no JPEG_R sizes (pre-API 34
-     * or no Ultra HDR output) — the session then has no Ultra HDR output and
-     * still capture falls back to plain JPEG.
+     * The JPEG_R still size to configure: [requested] when the extension
+     * advertises it exactly, else the largest. Null when the lens reports no
+     * JPEG_R sizes (pre-API 34 or no Ultra HDR output) — the session then
+     * has no Ultra HDR output and still capture falls back to plain JPEG.
      */
-    fun selectJpegRSize(snapshot: LensCharacteristicsSnapshot): FrameSize? =
-        supportedJpegRSizes(snapshot)
-            .maxWithOrNull(compareBy({ it.area }, { it.width }, { it.height }))
+    fun selectJpegRSize(
+        snapshot: LensCharacteristicsSnapshot,
+        requested: FrameSize? = null,
+    ): FrameSize? {
+        val sizes = supportedJpegRSizes(snapshot)
+        return requested?.takeIf { it in sizes }
+            ?: sizes.maxWithOrNull(compareBy({ it.area }, { it.width }, { it.height }))
+    }
 
     /** Supported YUV_420_888 sizes in facade order (empty = no ring). */
     fun supportedYuvSizes(snapshot: LensCharacteristicsSnapshot): List<FrameSize> =
@@ -279,8 +317,9 @@ object StreamSelection {
         rawEnabled: Boolean,
         ultraHdrEnabled: Boolean,
         hasAnalysisConsumer: Boolean,
+        requestedJpegSize: FrameSize? = null,
     ): SessionStreamPlan {
-        val jpeg = selectJpegSize(snapshot)
+        val jpeg = selectJpegSize(snapshot, requestedJpegSize)
         if (isLimitedOrLower(snapshot)) {
             return SessionStreamPlan(
                 jpeg = jpeg,
@@ -302,7 +341,11 @@ object StreamSelection {
         }
         return SessionStreamPlan(
             jpeg = jpeg,
-            jpegR = if (ultraHdrEnabled && snapshot.supportsJpegR) selectJpegRSize(snapshot) else null,
+            jpegR = if (ultraHdrEnabled && snapshot.supportsJpegR) {
+                selectJpegRSize(snapshot, requestedJpegSize)
+            } else {
+                null
+            },
             ring = if (ringEnabled) selectRingSize(snapshot) else null,
             raw = if (rawEnabled) selectRawRingSize(snapshot) else null,
             analysis = if (hasAnalysisConsumer) selectAnalysisSize(snapshot) else null,

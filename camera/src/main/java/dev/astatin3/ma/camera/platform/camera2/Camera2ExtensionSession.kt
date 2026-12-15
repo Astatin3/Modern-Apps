@@ -36,6 +36,8 @@ class Camera2ExtensionSession(
     private val snapshot: LensCharacteristicsSnapshot,
     private val stateMachine: SessionStateMachine = SessionStateMachine(),
     private val listener: Listener? = null,
+    /** Stored still JPEG size request; null = largest supported by the extension. */
+    private val requestedStillSize: FrameSize? = null,
 ) {
 
     /** Session lifecycle notifications; all fire on the executor thread. */
@@ -139,7 +141,7 @@ class Camera2ExtensionSession(
     /** The [open] body; must run on the executor thread (or a device callback on it). */
     private fun openOnExecutor(cameraId: String, surface: Surface, requestedSize: FrameSize) {
             if (stateMachine.state != SessionState.CLOSED) return
-            val probe = Camera2ExtensionProbe.probeNight(snapshot)
+            val probe = Camera2ExtensionProbe.probeNight(snapshot, requestedStillSize)
             probeResult = probe
             if (!probe.usable) {
                 reportError("Camera2 NIGHT extension unusable for camera $cameraId: ${probe.rejectionReason}")
@@ -181,6 +183,7 @@ class Camera2ExtensionSession(
         callback: StillCallback,
         displayRotationDegrees: Int? = null,
         mirrored: Boolean = false,
+        jpegQuality: Int = dev.astatin3.ma.camera.domain.StillFormatRouting.JPEG_QUALITY,
     ) {
         executor.execute {
             val session = captureSession
@@ -199,6 +202,7 @@ class Camera2ExtensionSession(
                         displayRotationDegrees = displayRotationDegrees
                             ?: this@Camera2ExtensionSession.captureDisplayRotationDegrees,
                         mirrored = mirrored,
+                        jpegQuality = jpegQuality,
                     )
                     val pending = PendingStill(params, callback)
                     pendingStill = pending

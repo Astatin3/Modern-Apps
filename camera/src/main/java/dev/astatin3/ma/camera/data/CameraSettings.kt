@@ -13,9 +13,12 @@ import dev.astatin3.ma.camera.platform.FlashMode
 import dev.astatin3.ma.camera.platform.MotionPhotoDuration
 import dev.astatin3.ma.camera.platform.PhotoFormat
 import dev.astatin3.ma.camera.platform.TimerDuration
+import dev.astatin3.ma.camera.domain.StillFormatRouting
+import dev.astatin3.ma.camera.domain.VideoQualityOption
 import dev.astatin3.ma.camera.platform.VideoCodec
 import dev.astatin3.ma.camera.platform.applyManualControls
 import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
+import dev.astatin3.ma.camera.platform.camera2.FrameSize
 import dev.astatin3.ma.camera.platform.currentCropAspectRatio
 import dev.astatin3.ma.camera.platform.registerLevelSensor
 import dev.astatin3.ma.camera.platform.unregisterLevelSensor
@@ -38,6 +41,11 @@ private fun CameraViewModel.loadCaptureSettings() {
     ds.getString("camera_aspect_ratio")?.let {
         runCatching { aspectRatioMutable.value = AspectRatioOption.valueOf(it) }
     }
+    // 3:2 is retired from the picker; a stale stored value must not leave
+    // the top bar showing an aspect the menu can never select again.
+    if (aspectRatioMutable.value == AspectRatioOption.RATIO_3_2) {
+        aspectRatioMutable.value = AspectRatioOption.RATIO_4_3
+    }
     ds.getString("camera_video_codec")?.let {
         videoCodecMutable.value = try { VideoCodec.valueOf(it) } catch (_: Exception) {
             CodecSupport.defaultVideoCodec
@@ -45,6 +53,17 @@ private fun CameraViewModel.loadCaptureSettings() {
     }
     ds.getString("camera_photo_format")?.let {
         runCatching { photoFormatMutable.value = PhotoFormat.valueOf(it) }
+    }
+    ds.getString("camera_jpeg_quality")?.toIntOrNull()
+        ?.takeIf { it in StillFormatRouting.JPEG_QUALITY_OPTIONS }
+        ?.let { jpegQualityMutable.value = it }
+    ds.getString("camera_video_quality")?.let {
+        VideoQualityOption.parse(it)?.let { quality ->
+            videoQualitySelectionMutable.value = quality
+        }
+    }
+    ds.getString("camera_still_size")?.let {
+        FrameSize.parse(it)?.let { size -> stillSizeSelectionMutable.value = size }
     }
     loadMotionPhotoSetting()
     // Physical input device (id+type), not an AudioSource type. A stale
@@ -167,18 +186,6 @@ fun CameraViewModel.setAspectRatio(ratio: AspectRatioOption) {
     viewModelScope.launch { ds.setString("camera_aspect_ratio", ratio.name) }
 }
 
-/** Cycles the aspect ratio 4:3 → 3:2 → 16:9 → 1:1 → 4:3 (top-bar icon). */
-fun CameraViewModel.cycleAspectRatio() {
-    val order = listOf(
-        AspectRatioOption.RATIO_4_3,
-        AspectRatioOption.RATIO_3_2,
-        AspectRatioOption.RATIO_16_9,
-        AspectRatioOption.RATIO_1_1
-    )
-    val next = order[(order.indexOf(aspectRatioMutable.value) + 1) % order.size]
-    setAspectRatio(next)
-}
-
 fun CameraViewModel.setLocationEnabled(enabled: Boolean) {
     locationEnabledMutable.value = enabled
     viewModelScope.launch { ds.setString("camera_location", enabled.toString()) }
@@ -187,6 +194,30 @@ fun CameraViewModel.setLocationEnabled(enabled: Boolean) {
 fun CameraViewModel.setPhotoFormat(format: PhotoFormat) {
     photoFormatMutable.value = format
     viewModelScope.launch { ds.setString("camera_photo_format", format.name) }
+}
+
+fun CameraViewModel.setJpegQuality(quality: Int) {
+    if (quality !in StillFormatRouting.JPEG_QUALITY_OPTIONS) return
+    jpegQualityMutable.value = quality
+    viewModelScope.launch { ds.setString("camera_jpeg_quality", quality.toString()) }
+}
+
+/**
+ * Stores the recording resolution/fps choice. The value is clamped to the
+ * live lens/encoder at plan time; this setter only records the request.
+ */
+fun CameraViewModel.setVideoQuality(option: VideoQualityOption) {
+    videoQualitySelectionMutable.value = option
+    viewModelScope.launch { ds.setString("camera_video_quality", option.encode()) }
+}
+
+/**
+ * Stores the still JPEG size choice. An unsupported stored size falls back
+ * to the largest advertised JPEG at session configure/capture.
+ */
+fun CameraViewModel.setStillSize(size: FrameSize) {
+    stillSizeSelectionMutable.value = size
+    viewModelScope.launch { ds.setString("camera_still_size", size.encode()) }
 }
 
 fun CameraViewModel.setVideoCodec(codec: VideoCodec) {

@@ -65,6 +65,8 @@ class Camera2Session internal constructor(
      * before creation or after a configure-combo drop.
      */
     internal var motionPhotoEncoderSurface: Surface? = null,
+    /** Stored JPEG still size request; null = largest advertised. */
+    internal val requestedStillSize: FrameSize? = null,
 ) {
 
     /** Session lifecycle notifications; all fire on the executor thread. */
@@ -487,6 +489,7 @@ class Camera2Session internal constructor(
         displayRotationDegrees: Int? = null,
         mirrored: Boolean = false,
         ultraHdrRequested: Boolean = false,
+        jpegQuality: Int = dev.astatin3.ma.camera.domain.StillFormatRouting.JPEG_QUALITY,
     ) {
         executor.execute {
             val session = captureSession
@@ -498,7 +501,13 @@ class Camera2Session internal constructor(
                     callback.onStillFailed("no JPEG output on this session")
                 pendingStill != null ->
                     callback.onStillFailed("a still capture is already in flight")
-                else -> startStillCapture(callback, displayRotationDegrees, mirrored, ultraHdrRequested)
+                else -> startStillCapture(
+                    callback,
+                    displayRotationDegrees,
+                    mirrored,
+                    ultraHdrRequested,
+                    jpegQuality,
+                )
             }
         }
     }
@@ -509,6 +518,7 @@ class Camera2Session internal constructor(
         displayRotationDegrees: Int?,
         mirrored: Boolean,
         ultraHdrRequested: Boolean = false,
+        jpegQuality: Int = dev.astatin3.ma.camera.domain.StillFormatRouting.JPEG_QUALITY,
     ) {
         val session = captureSession ?: run {
             callback.onStillFailed("still capture requires a streaming session")
@@ -537,6 +547,7 @@ class Camera2Session internal constructor(
             displayRotationDegrees = displayRotationDegrees
                 ?: this@Camera2Session.captureDisplayRotationDegrees,
             mirrored = mirrored,
+            jpegQuality = jpegQuality,
         )
         val pending = PendingStill(params, callback, tag)
         pendingStill = pending

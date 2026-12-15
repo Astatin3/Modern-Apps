@@ -15,7 +15,11 @@
     <!-- TopBar / Auto night: night mode button shown in low light -->
     <string name="night">Night</string>
 
-    <!-- TopBar: flash cycle states -->
+    <!-- TopBar: flash menu states and control -->
+    <string name="flash">Flash</string>
+    <string name="flash_off">Off</string>
+    <string name="flash_auto">Auto</string>
+    <string name="flash_on">On</string>
 
     <!-- TopBar / ShutterRow controls -->
     <!-- ShutterRow: thumbnail button that opens last photo in gallery. Noun. Accessibility label -->
@@ -26,6 +30,12 @@
     <string name="grant_camera_permission">Grant Camera Permission</string>
 
     <!-- TopBar settings strip: timer, aspect ratio, flash categories -->
+    <string name="timer_off">Off</string>
+    <!-- TopBar timer menu: delay in seconds. %1$d = seconds -->
+    <string name="timer_seconds">%1$d s</string>
+    <!-- TopBar resolution picker content descriptions -->
+    <string name="settings_video_quality">Video quality</string>
+    <string name="settings_photo_resolution">Photo resolution</string>
 
     <!-- Aspect ratio -->
     <!-- Setting category and TopBar contentDescription for aspect ratio picker -->
@@ -90,6 +100,8 @@
     <string name="photo_format_jpeg_description">Most compatible</string>
     <string name="photo_format_avif_label">AVIF</string>
     <string name="photo_format_avif_description">Smaller files, slower to save; Ultra HDR stays JPEG</string>
+    <!-- SettingsPage: JPEG quality row beside Photo format -->
+    <string name="settings_jpeg_quality">JPEG quality</string>
 
     <!-- Motion-Photo settings (SettingsPage, issue #712) -->
     <!-- SettingsPage: section header for the motion-photo on/off toggle -->

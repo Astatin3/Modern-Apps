@@ -25,6 +25,10 @@ internal fun rememberCameraScreenState(viewModel: CameraViewModel): CameraScreen
     val flashMode by viewModel.flashMode.collectAsState()
     val torchEnabled by viewModel.torchEnabled.collectAsState()
     val videoCodec by viewModel.videoCodec.collectAsState()
+    val videoQualitySelection by viewModel.videoQualitySelection.collectAsState()
+    val videoQualityOptions by viewModel.videoQualityOptions.collectAsState()
+    val stillSizeSelection by viewModel.stillSizeSelection.collectAsState()
+    val stillSizeOptions by viewModel.stillSizeOptions.collectAsState()
     val audioInputDevice by viewModel.audioInputDevice.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
     val recordingDuration by viewModel.recordingDurationSec.collectAsState()
@@ -95,6 +99,7 @@ internal fun rememberCameraScreenState(viewModel: CameraViewModel): CameraScreen
         camera2NightFallbackBindKey, camera2Recording,
         availableZoomLevels, galleryBitmap, panoSweeping, panoStitching, panoDots,
         panoCurrentAngle, panoDirection, panoPitch,
+        videoQualitySelection, videoQualityOptions, stillSizeSelection, stillSizeOptions,
     ) {
         CameraScreenState(
             cameraMode = cameraMode,
@@ -162,6 +167,10 @@ internal fun rememberCameraScreenState(viewModel: CameraViewModel): CameraScreen
             camera2NightSessionActive = camera2NightSessionActive,
             camera2NightFallbackBindKey = camera2NightFallbackBindKey,
             camera2Recording = camera2Recording,
+            videoQualitySelection = videoQualitySelection,
+            videoQualityOptions = videoQualityOptions,
+            stillSizeSelection = stillSizeSelection,
+            stillSizeOptions = stillSizeOptions,
         )
     }
 }

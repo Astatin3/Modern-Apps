@@ -21,6 +21,7 @@ import dev.astatin3.ma.camera.data.SaveTarget
 import dev.astatin3.ma.camera.data.clearSaveTreeUri
 import dev.astatin3.ma.camera.data.setAudioInputDevice
 import dev.astatin3.ma.camera.data.setEdgeSharpeningEnabled
+import dev.astatin3.ma.camera.data.setJpegQuality
 import dev.astatin3.ma.camera.data.setLocationEnabled
 import dev.astatin3.ma.camera.data.setMirrorFront
 import dev.astatin3.ma.camera.data.setMotionPhotoDuration
@@ -64,6 +65,7 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
     val locationEnabled by viewModel.locationEnabled.collectAsState()
     val videoCodec by viewModel.videoCodec.collectAsState()
     val photoFormat by viewModel.photoFormat.collectAsState()
+    val jpegQuality by viewModel.jpegQuality.collectAsState()
     val audioInputDevice by viewModel.audioInputDevice.collectAsState()
     val mirrorFront by viewModel.mirrorFront.collectAsState()
     val noiseReductionEnabled by viewModel.noiseReductionEnabled.collectAsState()
@@ -156,6 +158,7 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
                 audioInputDeviceOptions = audioDeviceOptions,
                 mirrorFront = mirrorFront,
                 photoFormat = photoFormat,
+                jpegQuality = jpegQuality,
                 noiseReductionEnabled = noiseReductionEnabled,
                 edgeSharpeningEnabled = edgeSharpeningEnabled,
                 motionPhotoDuration = motionPhotoDuration,
@@ -178,6 +181,7 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
                 onAudioInputDeviceChange = { viewModel.setAudioInputDevice(it); noteIfDeferred() },
                 onMirrorFrontChange = { viewModel.setMirrorFront(it); noteIfDeferred() },
                 onPhotoFormatChange = { viewModel.setPhotoFormat(it); noteIfDeferred() },
+                onJpegQualityChange = { viewModel.setJpegQuality(it); noteIfDeferred() },
                 onNoiseReductionChange = { viewModel.setNoiseReductionEnabled(it) },
                 onEdgeSharpeningChange = { viewModel.setEdgeSharpeningEnabled(it) },
                 onMotionDurationChange = { viewModel.setMotionPhotoDuration(it) },
@@ -210,6 +214,7 @@ internal fun CameraSettingsContent(
     audioInputDeviceOptions: List<AudioInputDeviceOption>,
     mirrorFront: Boolean,
     photoFormat: PhotoFormat,
+    jpegQuality: Int,
     noiseReductionEnabled: Boolean,
     edgeSharpeningEnabled: Boolean,
     motionPhotoDuration: MotionPhotoDuration,
@@ -220,6 +225,7 @@ internal fun CameraSettingsContent(
     onAudioInputDeviceChange: (AudioInputDeviceSelection) -> Unit,
     onMirrorFrontChange: (Boolean) -> Unit,
     onPhotoFormatChange: (PhotoFormat) -> Unit,
+    onJpegQualityChange: (Int) -> Unit,
     onNoiseReductionChange: (Boolean) -> Unit,
     onEdgeSharpeningChange: (Boolean) -> Unit,
     onMotionDurationChange: (MotionPhotoDuration) -> Unit,
@@ -254,7 +260,9 @@ internal fun CameraSettingsContent(
 
         CameraPhotoFormatSettings(
             photoFormat = photoFormat,
+            jpegQuality = jpegQuality,
             onPhotoFormatChange = onPhotoFormatChange,
+            onJpegQualityChange = onJpegQualityChange,
         )
 
         CameraPostProcessingSettings(

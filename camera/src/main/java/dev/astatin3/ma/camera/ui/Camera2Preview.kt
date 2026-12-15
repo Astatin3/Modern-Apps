@@ -15,8 +15,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.astatin3.ma.camera.domain.LensFacing
+import dev.astatin3.ma.camera.domain.VideoQualityOption
 import dev.astatin3.ma.camera.platform.VideoCodec
 import dev.astatin3.ma.camera.platform.camera2.Camera2Session
+import dev.astatin3.ma.camera.platform.camera2.FrameSize
 import dev.astatin3.ma.camera.platform.runSessionBindWithBackoff
 
 /**
@@ -65,18 +67,28 @@ internal fun Camera2Preview(
     motionPhotoEnabled: Boolean = false,
     /** Codec for the Motion Photo encoder surface; null = no in-session recording. */
     videoCodec: VideoCodec? = null,
+    /** Stored resolution/fps request for the Motion Photo encoder surface. */
+    videoQuality: VideoQualityOption? = null,
+    /** Stored still JPEG size; session rebinds when it changes. */
+    requestedStillSize: FrameSize? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val motionRequest = remember(motionPhotoEnabled, videoCodec) {
+    val motionRequest = remember(motionPhotoEnabled, videoCodec, videoQuality) {
         if (motionPhotoEnabled && videoCodec != null) {
-            MotionPhotoSessionRequest(videoCodec)
+            MotionPhotoSessionRequest(videoCodec, videoQuality)
         } else {
             null
         }
     }
-    val sessionHolder = remember(lensFacing, motionRequest) {
-        Camera2PreviewSession(context, lensFacing, analysisConsumer, motionRequest)
+    val sessionHolder = remember(lensFacing, motionRequest, requestedStillSize) {
+        Camera2PreviewSession(
+            context,
+            lensFacing,
+            analysisConsumer,
+            motionRequest,
+            requestedStillSize,
+        )
     }
     var session by remember(sessionHolder) { mutableStateOf<Camera2Session?>(null) }
 

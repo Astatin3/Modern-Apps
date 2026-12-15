@@ -9,6 +9,7 @@ import android.os.Handler
 import android.view.Surface
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.domain.PlaneView
+import dev.astatin3.ma.camera.domain.StillFormatRouting
 import java.io.ByteArrayOutputStream
 
 /** Delivers one held ring frame; fires on the reader handler thread. */
@@ -29,13 +30,9 @@ interface RingHeldFrame : AutoCloseable {
     val nativeImageForReprocess: Any? get() = null
 
     /** JPEG bytes from this frame's YUV planes, or null on failure. */
-    fun encodeJpeg(quality: Int = DEFAULT_JPEG_QUALITY): ByteArray?
+    fun encodeJpeg(quality: Int = StillFormatRouting.JPEG_QUALITY): ByteArray?
 
     override fun close()
-
-    companion object {
-        const val DEFAULT_JPEG_QUALITY: Int = 95
-    }
 }
 
 /** Testable handle over the ring's YUV `ImageReader` (real driver below). */

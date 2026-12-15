@@ -126,6 +126,7 @@ internal fun CameraViewModel.startRecording(
     // live in RecordingPlan and run off the main thread, so the viewfinder
     // keeps rendering instead of freezing while the camera is prepared.
     val settings = bindTimeSettings.value
+    val quality = videoQualitySelectionMutable.value
     val facing = selectedLensMutable.value?.facing ?: currentLensFacing()
     if (timedSeconds != null && !forceLegacyMotion) {
         val session = activeCamera2Session
@@ -134,7 +135,7 @@ internal fun CameraViewModel.startRecording(
             session != null && plan != null &&
             session.motionPhotoRecordingAvailable &&
             session.motionPhotoEncoderSurface != null &&
-            plan.matches(facing, settings.videoCodec)
+            plan.matches(facing, settings.videoCodec, quality)
         ) {
             startSessionMotionPhoto(session, plan, timedSeconds)
             return
@@ -180,7 +181,7 @@ internal fun CameraViewModel.startRecording(
     // recording preview's surface may arrive before or after this completes;
     // both paths call startRecordingEngineIfReady().
     state.startJob = viewModelScope.launch {
-        val plan = recordingPlanFor(facing, settings.videoCodec)
+        val plan = recordingPlanFor(facing, settings.videoCodec, quality)
         if (!isActive) return@launch
         if (plan == null) {
             Log.error("Camera2Recorder", "No Camera2 id for facing $facing; recording not started")
@@ -214,7 +215,7 @@ internal fun CameraViewModel.startRecording(
         val config = CustomRecordingConfig(
             width = plan.tier.width,
             height = plan.tier.height,
-            fps = 30,
+            fps = plan.fps,
             videoMime = plan.mime,
             audioEnabled = audioEnabled,
             // Physical mic from the bind-time snapshot (held during a take).
@@ -603,7 +604,7 @@ private fun CameraViewModel.startSessionMotionPhoto(
     val config = CustomRecordingConfig(
         width = plan.tier.width,
         height = plan.tier.height,
-        fps = 30,
+        fps = plan.fps,
         videoMime = plan.mime,
         audioEnabled = false,
         orientationDegrees = captureRotationDegrees(
@@ -822,6 +823,7 @@ fun CameraViewModel.captureVideoSnapshot() {
     val session = activeCamera2Session ?: return
     session.capture(
         mirrored = mirrorCaptures,
+        jpegQuality = jpegQualityMutable.value,
         callback = object : dev.astatin3.ma.camera.platform.camera2.Camera2Session.StillCallback {
             override fun onStillCaptured(still: dev.astatin3.ma.camera.platform.camera2.CapturedStill) {
                 onCamera2StillCaptured(still) { uri ->

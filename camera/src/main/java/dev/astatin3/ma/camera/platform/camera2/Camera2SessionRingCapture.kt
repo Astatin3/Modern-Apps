@@ -1,5 +1,7 @@
 package dev.astatin3.ma.camera.platform.camera2
 
+import dev.astatin3.ma.camera.domain.StillFormatRouting
+
 /**
  * Ring still captures for [Camera2Session]: serving a shutter from the
  * YUV reprocess ring (reprocess or direct encode) and handing RAW ring
@@ -22,6 +24,7 @@ fun Camera2Session.captureFromRing(
     shutterTimestampNs: Long? = null,
     displayRotationDegrees: Int? = null,
     mirrored: Boolean = false,
+    jpegQuality: Int = StillFormatRouting.JPEG_QUALITY,
 ) {
     executor.execute {
         val session = captureSession
@@ -50,12 +53,16 @@ fun Camera2Session.captureFromRing(
                     }
                 if (picked == null) {
                     // No already-exposed frame: take a fresh still.
-                    startStillCapture(callback, displayRotationDegrees, mirrored)
+                    startStillCapture(
+                        callback, displayRotationDegrees, mirrored, jpegQuality = jpegQuality,
+                    )
                     return@execute
                 }
                 val (held, meta) = picked
                 if (held == null) {
-                    startStillCapture(callback, displayRotationDegrees, mirrored)
+                    startStillCapture(
+                        callback, displayRotationDegrees, mirrored, jpegQuality = jpegQuality,
+                    )
                     return@execute
                 }
                 val params = StillCapturePlanner.resolve(
@@ -64,6 +71,7 @@ fun Camera2Session.captureFromRing(
                     displayRotationDegrees = displayRotationDegrees
                         ?: this@captureFromRing.captureDisplayRotationDegrees,
                     mirrored = mirrored,
+                    jpegQuality = jpegQuality,
                 )
                 val output = stillOutput
                 val reprocessed = output != null && snapshot.supportsYuvRingReprocess &&
@@ -91,12 +99,14 @@ fun Camera2Session.captureFromRing(
                     return@execute
                 }
                 // Direct fallback: encode the already-exposed frame.
-                val jpeg = held.encodeJpeg()
+                val jpeg = held.encodeJpeg(jpegQuality)
                 // [meta] is the ring's copy: it carries the preview-result
                 // patches, which the held frame's own meta may predate.
                 held.close()
                 if (jpeg == null) {
-                    startStillCapture(callback, displayRotationDegrees, mirrored)
+                    startStillCapture(
+                        callback, displayRotationDegrees, mirrored, jpegQuality = jpegQuality,
+                    )
                     return@execute
                 }
                 // The frame was already exposed; this is the cue for serving it.

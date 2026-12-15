@@ -20,7 +20,6 @@ import java.io.File
  */
 internal object MotionPhotoEncoderSurface {
 
-    private const val FRAME_RATE = 30
     private const val I_FRAME_INTERVAL_SEC = 1
 
     /** Video format shared by sizing and the per-take encoder. */
@@ -31,7 +30,7 @@ internal object MotionPhotoEncoderSurface {
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
             )
             setInteger(MediaFormat.KEY_BIT_RATE, plan.tier.baseBitrateBps)
-            setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE)
+            setInteger(MediaFormat.KEY_FRAME_RATE, plan.fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL_SEC)
         }
 

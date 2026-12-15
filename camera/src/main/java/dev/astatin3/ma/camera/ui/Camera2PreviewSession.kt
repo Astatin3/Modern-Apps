@@ -24,7 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
-internal data class MotionPhotoSessionRequest(val videoCodec: VideoCodec)
+internal data class MotionPhotoSessionRequest(
+    val videoCodec: VideoCodec,
+    val videoQuality: dev.astatin3.ma.camera.domain.VideoQualityOption? = null,
+)
 
 /**
  * Executor + bridge + session for one resolved Camera2 id; built once,
@@ -42,6 +45,7 @@ internal class Camera2PreviewSession(
     private val lensFacing: LensFacing?,
     private val analysisConsumer: dev.astatin3.ma.camera.platform.camera2.AnalysisConsumer? = null,
     private val motionPhotoRequest: MotionPhotoSessionRequest? = null,
+    private val requestedStillSize: FrameSize? = null,
 ) {
     val executor = Camera2Executor("Camera2Preview-${lensFacing?.name ?: "unknown"}")
 
@@ -219,6 +223,7 @@ internal class Camera2PreviewSession(
                 cameraId = cameraId,
                 facing = lensFacing ?: snapshot.lensFacing ?: LensFacing.BACK,
                 codec = request.videoCodec,
+                requestedQuality = request.videoQuality,
             )
         } ?: return
         motionPlan = plan
@@ -270,6 +275,7 @@ internal class Camera2PreviewSession(
             ultraHdrEnabled = profileIndex < 1,
             motionPhotoPlan = motionPlan,
             motionPhotoEncoderSurface = motionSurface.takeIf { !motionSurfaceDisabled },
+            requestedStillSize = requestedStillSize,
             listener = object : Camera2Session.Listener {
                 override fun onStreaming(previewSize: dev.astatin3.ma.camera.platform.camera2.FrameSize) {
                     // Re-assert the streamed size: same size as pinned, so

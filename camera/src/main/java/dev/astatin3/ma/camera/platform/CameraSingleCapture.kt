@@ -94,6 +94,7 @@ private fun CameraViewModel.runSingleCapture(session: Camera2Session, plan: Sing
 
     session.capture(
         mirrored = plan.mirror,
+        jpegQuality = jpegQualityMutable.value,
         callback = object : Camera2Session.StillCallback {
             override fun onCaptureStarted() {
                 emitShutterFeedback()
@@ -233,6 +234,7 @@ internal fun CameraViewModel.capturePhotoForResultInternal(onSaved: (Bitmap?) ->
 
     session.capture(
         mirrored = mirrorCaptures,
+        jpegQuality = jpegQualityMutable.value,
         callback = object : Camera2Session.StillCallback {
             override fun onStillCaptured(still: CapturedStill) {
                 isCapturingMutable.value = false
@@ -300,6 +302,7 @@ internal fun CameraViewModel.capturePhotoForResultProcessed(
 
     session.capture(
         mirrored = mirror,
+        jpegQuality = jpegQualityMutable.value,
         callback = object : Camera2Session.StillCallback {
             override fun onStillCaptured(still: CapturedStill) {
                 val degrees = still.metadata.rotationDegrees
@@ -323,7 +326,11 @@ internal fun CameraViewModel.capturePhotoForResultProcessed(
                             } else {
                                 val wrote = try {
                                     app.contentResolver.openOutputStream(outputUri)?.use { out ->
-                                        upright.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                                        upright.compress(
+                                            Bitmap.CompressFormat.JPEG,
+                                            jpegQualityMutable.value,
+                                            out,
+                                        )
                                     } ?: false
                                 } finally {
                                     upright.recycle()
