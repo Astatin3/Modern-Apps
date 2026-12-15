@@ -137,7 +137,7 @@ fun ViewerScreen(
                                 burstFrames.getOrNull(burstCover)
                             // A motion clip has no still of its own: paint its
                             // key frame, never the video URI.
-                            pageItem.kind == Kind.MOTION -> rememberMotionStillModel(pageItem)
+                            pageItem.kind == Kind.MOTION -> rememberStillFrameModel(pageItem)
                             else -> ItemUris.contentUri(pageItem)
                         },
                     isMotion = onCurrentPage && isMotion,
@@ -153,13 +153,9 @@ fun ViewerScreen(
                     canScrub = current.kind == Kind.BURST,
                     // The editor opens for stills; motion photos are stills.
                     // Video and bursts own no single editable still.
-                    // A motion clip edits from its key frame, like any photo.
-                    onEdit =
-                        if (current.kind == Kind.STILL || current.kind == Kind.MOTION) {
-                            ({ onEdit(current.id) })
-                        } else {
-                            null
-                        },
+                    // A motion clip edits from its key frame, like any photo;
+                    // a video opens the lossless rotate/trim editor.
+                    onEdit = ({ onEdit(current.id) }),
                     onBack = onBack,
                     onShare = {
                         shareItem(context, messenger, current, burstFrames, burstCover)

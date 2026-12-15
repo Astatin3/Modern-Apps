@@ -47,6 +47,7 @@ import dev.astatin3.ma.gallery.ui.FolderDetailScreen
 import dev.astatin3.ma.gallery.ui.GalleryTabsScreen
 import dev.astatin3.ma.gallery.ui.MediaThumbnail
 import dev.astatin3.ma.gallery.ui.PickItemsScreen
+import dev.astatin3.ma.gallery.ui.VideoEditorScreen
 import dev.astatin3.ma.gallery.ui.ViewerScreen
 import dev.astatin3.ma.gallery.ui.dialogs.CreateFolderDialog
 import dev.astatin3.ma.gallery.ui.dialogs.DeleteFolderDialog
@@ -382,7 +383,15 @@ private fun EntryProviderScope<Route>.viewerEntries(
             },
             onInfo = { nav.backStack.add(Route.ItemInfo(it)) },
             onDelete = { nav.backStack.add(Route.DeleteItem(it)) },
-            onEdit = { id -> nav.backStack.add(Route.Editor(id)) },
+            onEdit = { id ->
+                // The viewer offers Edit for every kind; a video goes to the
+                // lossless rotate/trim editor, a photo to the still editor.
+                val video =
+                    nav.snapshot.items
+                        .firstOrNull { it.id == id }
+                        ?.kind == Kind.VIDEO
+                nav.backStack.add(if (video) Route.VideoEditor(id) else Route.Editor(id))
+            },
             onSetCover = actions::setCover,
             isReady =
                 when {
@@ -398,6 +407,23 @@ private fun EntryProviderScope<Route>.viewerEntries(
             LaunchedEffect(route.itemId) { nav.backStack.pop() }
         } else {
             EditorScreen(
+                item = item,
+                onClose = { nav.backStack.pop() },
+                onSaved = {
+                    messenger.show(context.getString(R.string.editor_saved))
+                    nav.roots.refresh()
+                    nav.backStack.pop()
+                },
+            )
+        }
+    }
+    entry<Route.VideoEditor>(metadata = FullscreenPage()) { route ->
+        val context = LocalContext.current
+        val item = nav.snapshot.items.firstOrNull { it.id == route.itemId }
+        if (item == null) {
+            LaunchedEffect(route.itemId) { nav.backStack.pop() }
+        } else {
+            VideoEditorScreen(
                 item = item,
                 onClose = { nav.backStack.pop() },
                 onSaved = {

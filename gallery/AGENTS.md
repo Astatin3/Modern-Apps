@@ -18,6 +18,7 @@ _Install: ./install gallery (dev by default)._
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
 - Full-screen pager viewer with zoom and iOS-style chrome (info, share, favorite, delete); motion photos show their still with a LIVE pill and never play in the viewer — a clip-file motion photo paints its own key frame instead of a still
 - Frame scrubber bottom sheet for bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
+- Lossless video editor for videos (viewer overflow → Edit): quarter-turn rotation and a trim range, saved as a new MP4 in `DCIM/Gallery edits/`; neither tool re-encodes
 - Non-destructive editor on every still and motion photo (viewer overflow → Edit): free-aspect crop, rotate, horizontal flip and brightness/contrast/saturation, saved as a new JPEG in `DCIM/Gallery edits/`; motion photos — classic XMP stills and clip-file takes alike — can pick a key frame from the clip in the editor, and saving always writes a regular photo
 - Open-with handling for images and videos: `ACTION_VIEW` intents open the requested item in the viewer as the stack root, so Back returns to the calling app
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
@@ -71,6 +72,9 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/data/EditExporter.kt — JPEG copy into `DCIM/Gallery edits/`
 - dev/astatin3/ma/gallery/ui/EditorScreen.kt — editor screen (crop overlay + controls)
 - dev/astatin3/ma/gallery/platform/MotionPhotoProbe.kt — classic XMP clip probe + trailer extraction into `cacheDir/motion/` for the viewer LIVE label and editor key-frame picker
+- dev/astatin3/ma/gallery/platform/VideoRemuxer.kt — rotate (muxer orientation hint) and trim (keyframe-aligned sample copy) without re-encoding
+- dev/astatin3/ma/gallery/data/VideoEditExporter.kt — publishes a remuxed video to `DCIM/Gallery edits/` through a pending MediaStore video row
+- dev/astatin3/ma/gallery/ui/VideoEditorScreen.kt — rotate/trim editor for `Kind.VIDEO` (`Route.VideoEditor`)
 - dev/astatin3/ma/gallery/platform/MotionClipTag.kt — reads the camera's motion flag from a video's trailing poster box and describes that clip for the editor's key-frame picker
 - dev/astatin3/ma/gallery/platform/VideoClipPlayer.kt — video page player: poster-over surface, tap play/pause, live-scrubbing seek bar, auto-hiding controls
 - dev/astatin3/ma/gallery/platform/BurstFrames.kt — ordered frame URIs for MediaStore and SAF bursts

@@ -75,6 +75,18 @@ sealed interface Route : NavKey {
         val itemId: String,
     ) : Route
 
+    /**
+     * Lossless video editor for the clip [itemId]: rotate and trim, saved as a
+     * new MP4.
+     *
+     * Pushed from the viewer; the source file is only read, and the output is a
+     * separate item under `DCIM/Gallery edits/`.
+     */
+    @Serializable
+    data class VideoEditor(
+        val itemId: String,
+    ) : Route
+
     /** Metadata dialog for the item [id]. */
     @Serializable
     data class ItemInfo(

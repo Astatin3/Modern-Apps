@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,19 +21,39 @@ import kotlinx.coroutines.withContext
  * the scrubber degrades to its placeholders.
  */
 object FrameExtract {
-    /** Clip duration in ms, or null when the retriever cannot read it. */
+    /**
+     * Clip duration in ms, or null when it cannot be read.
+     *
+     * A MediaStore file URI does not always report its duration through the
+     * context-based `setDataSource`, so the file descriptor is read directly
+     * and the MediaStore duration column is the last resort.
+     */
     suspend fun durationMs(
         context: Context,
         uri: Uri,
     ): Long? =
         withContext(Dispatchers.IO) {
-            withRetriever(context, uri) { retriever ->
-                retriever
-                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toLongOrNull()
-                    ?.takeIf { it > 0 }
-            }
+            val fromRetriever =
+                withRetriever(context, uri) { retriever ->
+                    retriever
+                        .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()
+                        ?.takeIf { it > 0 }
+                }
+            fromRetriever ?: mediaStoreDuration(context, uri)
         }
+
+    private fun mediaStoreDuration(
+        context: Context,
+        uri: Uri,
+    ): Long? =
+        runCatching {
+            context.contentResolver
+                .query(uri, arrayOf(MediaStore.Video.VideoColumns.DURATION), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0).takeIf { it > 0 } else null
+                }
+        }.getOrNull()
 
     /** One frame at [positionMs], or null when extraction fails. */
     suspend fun frameAt(
