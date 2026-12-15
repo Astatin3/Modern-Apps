@@ -41,18 +41,30 @@ import android.view.Surface
  * Ownership: whoever constructs this owns it and must call [close] (e.g.
  * from a `DisposableEffect`). [close] is idempotent and terminal.
  */
-class Camera2Session(
+class Camera2Session internal constructor(
     internal val driver: Camera2Driver,
     internal val executor: Camera2Executor,
     internal val snapshot: LensCharacteristicsSnapshot,
     private val stateMachine: SessionStateMachine = SessionStateMachine(),
-    private val listener: Listener? = null,
+    internal val listener: Listener? = null,
     internal val ringConfig: ReprocessRingConfig = ReprocessRingConfig.DISABLED,
     internal val rawRingConfig: RawRingConfig = RawRingConfig.DISABLED,
     /** Plane consumer for the analysis stream; null = no analysis output. */
     internal val analysisConsumer: AnalysisConsumer? = null,
     /** Whether the JPEG_R (Ultra HDR) output may be configured at all. */
     internal val ultraHdrEnabled: Boolean = true,
+    /**
+     * Recording plan for the Motion Photo persistent encoder surface; null
+     * when this session was built without one.
+     */
+    internal val motionPhotoPlan: dev.astatin3.ma.camera.platform.RecordingPlan? = null,
+    /**
+     * Persistent encoder-input surface configured as an extra session target
+     * while Motion Photo is enabled. Idle takes stream nothing to it; a take
+     * adds it to the repeating request and stops the encoder off-main. Null
+     * before creation or after a configure-combo drop.
+     */
+    internal var motionPhotoEncoderSurface: Surface? = null,
 ) {
 
     /** Session lifecycle notifications; all fire on the executor thread. */
@@ -60,6 +72,13 @@ class Camera2Session(
         fun onStateChanged(state: SessionState) {}
         fun onError(message: String) {}
         fun onStreaming(previewSize: FrameSize) {}
+
+        /**
+         * The stream combination with the Motion Photo encoder target was
+         * rejected; the output was dropped and the session reconfigures
+         * without it (preview and stills continue as before).
+         */
+        fun onMotionSurfaceDropped() {}
     }
 
     /** One-shot still outcome; fires on the executor thread. */
@@ -101,6 +120,13 @@ class Camera2Session(
     internal var analysisSize: FrameSize? = null
     /** Set once a configure failure has dropped analysis: never re-add it. */
     internal var analysisComboDropped: Boolean = false
+    /** Set once a configure failure has dropped the Motion Photo encoder target. */
+    internal var motionComboDropped: Boolean = false
+    /** True while a Motion Photo take is targeting the encoder surface. */
+    internal var motionRecordingActive: Boolean = false
+    /** True when the configured session includes the encoder target and is streaming. */
+    @Volatile
+    internal var motionPhotoRecordingAvailable: Boolean = false
     internal var rawRingOutput: RawRingOutput? = null
     internal var rawRingSize: FrameSize? = null
     internal var rawRingFormat: RingFormat? = null
@@ -345,6 +371,56 @@ class Camera2Session(
     fun setCaptureDisplayRotationDegrees(degrees: Int) {
         captureDisplayRotationDegrees =
             dev.astatin3.ma.camera.domain.CaptureRotation.normalize(degrees)
+    }
+
+    /**
+     * Starts a Motion Photo take on the already-configured encoder surface:
+     * adds the surface to the repeating request (preview keeps streaming) and
+     * reports [onStreaming] once the request is issued, or [onFailed] when
+     * this session cannot take it. Both callbacks run on the executor thread.
+     */
+    fun startMotionPhotoRecording(onStreaming: () -> Unit, onFailed: (String) -> Unit) {
+        val posted = executor.tryExecute {
+            if (stateMachine.state != SessionState.STREAMING) {
+                onFailed("preview is not streaming")
+                return@tryExecute
+            }
+            val surface = motionPhotoEncoderSurface
+            if (surface == null || motionComboDropped || !motionPhotoRecordingAvailable) {
+                onFailed("motion photo encoder surface unavailable")
+                return@tryExecute
+            }
+            if (motionRecordingActive) {
+                onFailed("motion photo recording already active")
+                return@tryExecute
+            }
+            motionRecordingActive = true
+            if (issueRepeatingRequest()) {
+                onStreaming()
+            } else {
+                motionRecordingActive = false
+                onFailed("motion photo recording request failed")
+            }
+        }
+        if (!posted) onFailed("session closed")
+    }
+
+    /**
+     * Ends a Motion Photo take: drops the encoder target from the repeating
+     * request so the preview request returns to its exact idle shape, then
+     * reports [onStopped]. Safe to call when the session already closed.
+     */
+    fun stopMotionPhotoRecording(onStopped: () -> Unit) {
+        val posted = executor.tryExecute {
+            if (motionRecordingActive) {
+                motionRecordingActive = false
+                if (!issueRepeatingRequest()) {
+                    runCatching { captureSession?.stopRepeating() }
+                }
+            }
+            onStopped()
+        }
+        if (!posted) onStopped()
     }
 
     /** The JPEG still size configured at [open], or null when unavailable. */
@@ -607,6 +683,8 @@ class Camera2Session(
         }
         device = null
         previewSurface = null
+        motionRecordingActive = false
+        motionPhotoRecordingAvailable = false
         dispatch(gen, SessionEvent.DEVICE_CLOSED)
         if (stateMachine.state == SessionState.CLOSING) {
             stateMachine.completeTeardown()
@@ -616,15 +694,16 @@ class Camera2Session(
 
     // -- internals (executor thread only) ------------------------------------
 
-    private fun issueRepeatingRequest() {
-        val session = captureSession ?: return
-        val surface = previewSurface ?: return
-        if (stateMachine.state != SessionState.STREAMING) return
+    private fun issueRepeatingRequest(): Boolean {
+        val session = captureSession ?: return false
+        val surface = previewSurface ?: return false
+        if (stateMachine.state != SessionState.STREAMING) return false
         val params = Camera2Controls.resolve(controls, snapshot)
         val targets = listOfNotNull(
             surface, ringOutput?.surface, rawRingOutput?.surface, analysisOutput?.surface,
+            motionPhotoEncoderSurface?.takeIf { motionRecordingActive },
         )
-        runCatching {
+        return runCatching {
             session.setRepeatingStreaming(params, targets, PreviewResultCallback { raw ->
                 try {
                     executor.execute { onPreviewResult(raw) }
@@ -632,7 +711,13 @@ class Camera2Session(
                     // Session is gone; preview metadata no longer matters.
                 }
             })
-        }.onFailure { reportError("setRepeatingPreview failed: ${it.message}") }
+        }.fold(
+            onSuccess = { true },
+            onFailure = {
+                reportError("setRepeatingPreview failed: ${it.message}")
+                false
+            },
+        )
     }
 
     // Session configuration (outputs + capture-session creation) lives in
@@ -723,20 +808,20 @@ class Camera2Session(
                 return
             }
             captureSession = session
+            motionPhotoRecordingAvailable = motionPhotoEncoderSurface != null && !motionComboDropped
             issueRepeatingRequest()
             previewSize?.let { listener?.onStreaming(it) }
         }
 
         override fun onConfigureFailed() {
             if (!stateMachine.isCurrent(gen)) return
-            // Stream-combo degrade: a combination that included the YUV
-            // analysis surface failed — drop analysis and reconfigure
-            // preview+still once. Only a failure without analysis (or a
-            // second failure) is a real configure failure.
+            // Stream-combo degrade: drop the optional outputs in order
+            // (Motion Photo encoder target first, then the YUV analysis
+            // surface) and reconfigure once. Only a failure without either
+            // is a real configure failure.
             val opened = device
-            if (analysisOutput != null && !analysisComboDropped && opened != null) {
+            if (opened != null && dropNextOptionalOutput()) {
                 dispatch(gen, SessionEvent.CONFIGURE_FAILED)
-                dropAnalysisOutput()
                 configureSession(opened, gen, reuseOutputs = true)
                 return
             }

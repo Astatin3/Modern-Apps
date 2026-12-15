@@ -53,7 +53,11 @@ fun CameraViewModel.teardownSession() {
     // Stop any in-flight Camera2 recordings: a rebind across a live
     // recording would otherwise leave its engine owning a closed camera.
     // An armed-but-not-yet-started recording is cancelled too.
-    if (camera2RecordingState.engine != null || camera2RecordingState.startPending) {
+    if (
+        camera2RecordingState.engine != null ||
+        camera2RecordingState.startPending ||
+        camera2RecordingState.motionRecorder != null
+    ) {
         stopCamera2Recording()
     }
     if (camera2RecordingState.sloMoControl != null && isRecordingMutable.value) {
@@ -67,7 +71,12 @@ fun CameraViewModel.teardownSession() {
     recordingPausedMutable.value = false
     recordingDurationSecMutable.value = 0
     timerCountdownMutable.value = 0
-    isCapturingMutable.value = false
+    // A Motion Photo clip still finalizing on its own scope owns the
+    // shutter-busy flag until it reports; clearing it here would let a new
+    // capture overwrite its state mid-finalize.
+    if (camera2RecordingState.motionRecorder == null) {
+        isCapturingMutable.value = false
+    }
     stopLongExposureCountdown()
     photoSessionActiveMutable.value = false
     analysisStreamActiveMutable.value = false

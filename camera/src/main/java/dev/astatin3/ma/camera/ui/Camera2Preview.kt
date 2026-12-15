@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.astatin3.ma.camera.domain.LensFacing
+import dev.astatin3.ma.camera.platform.VideoCodec
 import dev.astatin3.ma.camera.platform.camera2.Camera2Session
 import dev.astatin3.ma.camera.platform.runSessionBindWithBackoff
 
@@ -60,11 +61,22 @@ internal fun Camera2Preview(
     onBindRequested: () -> Unit = {},
     /** Plane consumer for the analysis stream; null = no analysis output. */
     analysisConsumer: dev.astatin3.ma.camera.platform.camera2.AnalysisConsumer? = null,
+    /** True only in PHOTO mode while Motion Photo is enabled. */
+    motionPhotoEnabled: Boolean = false,
+    /** Codec for the Motion Photo encoder surface; null = no in-session recording. */
+    videoCodec: VideoCodec? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val sessionHolder = remember(lensFacing) {
-        Camera2PreviewSession(context, lensFacing, analysisConsumer)
+    val motionRequest = remember(motionPhotoEnabled, videoCodec) {
+        if (motionPhotoEnabled && videoCodec != null) {
+            MotionPhotoSessionRequest(videoCodec)
+        } else {
+            null
+        }
+    }
+    val sessionHolder = remember(lensFacing, motionRequest) {
+        Camera2PreviewSession(context, lensFacing, analysisConsumer, motionRequest)
     }
     var session by remember(sessionHolder) { mutableStateOf<Camera2Session?>(null) }
 

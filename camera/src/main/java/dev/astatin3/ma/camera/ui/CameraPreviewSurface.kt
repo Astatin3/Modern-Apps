@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -96,6 +98,10 @@ internal fun CameraPreviewSurface(
     if (useCamera2Preview && !useCamera2NightPreview && !useCamera2SloMoPreview) {
         // Camera2 preview: TextureView-backed, same overlay tree /
         // RenderEffects below. The gate guarantees a resolved lens id.
+        val motionPhotoDuration by viewModel.motionPhotoDuration.collectAsState()
+        val motionPhotoEnabled =
+            state.cameraMode == dev.astatin3.ma.camera.platform.CameraMode.PHOTO &&
+                motionPhotoDuration.isEnabled
         Camera2Preview(
             lensFacing = state.selectedLens?.facing,
             zoomRatio = state.zoomRatio,
@@ -117,6 +123,8 @@ internal fun CameraPreviewSurface(
             // panorama, video motion) is installed by the screen
             // effects — see Camera2AnalysisGlue.
             analysisConsumer = viewModel.camera2AnalysisConsumer(),
+            motionPhotoEnabled = motionPhotoEnabled,
+            videoCodec = state.videoCodec,
             onBindRequested = { viewModel.noteCamera2BindRequested() },
             modifier = previewModifier,
         )

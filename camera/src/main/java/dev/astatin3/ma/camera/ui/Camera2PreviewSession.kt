@@ -5,6 +5,8 @@ import android.hardware.camera2.CameraManager
 import android.view.TextureView
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.domain.LensFacing
+import dev.astatin3.ma.camera.domain.VideoQualityTier
+import dev.astatin3.ma.camera.platform.VideoCodec
 import dev.astatin3.ma.camera.platform.camera2.AndroidCamera2Driver
 import dev.astatin3.ma.camera.platform.camera2.Camera2Executor
 import dev.astatin3.ma.camera.platform.camera2.Camera2IdResolution
@@ -22,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
+internal data class MotionPhotoSessionRequest(val videoCodec: VideoCodec)
+
 /**
  * Executor + bridge + session for one resolved Camera2 id; built once,
  * rebuilt on demand, closed once. Build never throws: a facing with no
@@ -37,6 +41,7 @@ internal class Camera2PreviewSession(
     private val context: Context,
     private val lensFacing: LensFacing?,
     private val analysisConsumer: dev.astatin3.ma.camera.platform.camera2.AnalysisConsumer? = null,
+    private val motionPhotoRequest: MotionPhotoSessionRequest? = null,
 ) {
     val executor = Camera2Executor("Camera2Preview-${lensFacing?.name ?: "unknown"}")
 
@@ -55,6 +60,14 @@ internal class Camera2PreviewSession(
     private var profileIndex = 0
 
     private var facadeSnapshot: dev.astatin3.ma.camera.platform.camera2.LensCharacteristicsSnapshot? = null
+
+    /** Motion Photo plan + persistent encoder surface owned by this holder. */
+    private var motionPlan: dev.astatin3.ma.camera.platform.RecordingPlan? = null
+    private var motionSurface: android.view.Surface? = null
+
+    /** Latched once the HAL rejects the combo with the encoder target. */
+    @Volatile
+    private var motionSurfaceDisabled = false
 
     /** True while the current session has been opened on the bridge's surface. */
     private var surfaceOpen = false
@@ -145,6 +158,7 @@ internal class Camera2PreviewSession(
                             "getCameraCharacteristics failed for Camera2 id ${resolution.cameraId}",
                         )
                         facadeSnapshot = facade.snapshot
+                        prepareMotionPhotoSurface(facade.snapshot, resolution.cameraId)
                         built = buildSessionForProfile(facade.snapshot, manager)
                     }
                 }
@@ -189,6 +203,41 @@ internal class Camera2PreviewSession(
     }
 
     /**
+     * Builds the Motion Photo recording plan once and creates its persistent
+     * encoder-input surface (off-main, in [build]'s background block). The
+     * surface is reused for every take on this holder and released on close
+     * or after a configure-combo drop.
+     */
+    private fun prepareMotionPhotoSurface(
+        snapshot: dev.astatin3.ma.camera.platform.camera2.LensCharacteristicsSnapshot,
+        cameraId: String,
+    ) {
+        if (motionSurfaceDisabled) return
+        val plan = motionPlan ?: motionPhotoRequest?.let { request ->
+            dev.astatin3.ma.camera.platform.buildRecordingPlan(
+                snapshot = snapshot,
+                cameraId = cameraId,
+                facing = lensFacing ?: snapshot.lensFacing ?: LensFacing.BACK,
+                codec = request.videoCodec,
+            )
+        } ?: return
+        motionPlan = plan
+        // This HAL cannot configure a 4K encoder target beside the still
+        // session's max-JPEG output (AVC's UHD tier): it rejects the combo,
+        // which would tear down the preview on every bind. Leave UHD to the
+        // engine-owned path; the FHD/HD tiers keep the in-session target.
+        if (motionSurface == null && plan.tier != VideoQualityTier.UHD) {
+            motionSurface = dev.astatin3.ma.camera.platform.MotionPhotoEncoderSurface.create(plan)
+        }
+    }
+
+    private fun releaseMotionSurface() {
+        val surface = motionSurface ?: return
+        motionSurface = null
+        runCatching { surface.release() }
+    }
+
+    /**
      * Builds one session for the current output profile. Optional
      * outputs are shed rung by rung (JPEG_R + RAW ring, then the YUV
      * ring, then analysis): some HALs refuse the full combination at
@@ -208,10 +257,19 @@ internal class Camera2PreviewSession(
             driver = driver,
             executor = executor,
             snapshot = snapshot,
-            ringConfig = ReprocessRingConfig(enabled = profileIndex < 2 && ReprocessRingGate.ENABLED),
+            ringConfig = ReprocessRingConfig(
+                // The reprocessable session's vendor HAL path rejects a
+                // persistent encoder target on the OnePlus 5T; while Motion
+                // Photo is on every press records a clip, so the still ring
+                // has no consumer. Plain configure keeps the encoder target.
+                enabled = motionSurface == null &&
+                    profileIndex < 2 && ReprocessRingGate.ENABLED,
+            ),
             rawRingConfig = RawRingConfig(enabled = profileIndex < 1 && RawRingGate.ENABLED),
             analysisConsumer = if (profileIndex < 3) analysisConsumer else null,
             ultraHdrEnabled = profileIndex < 1,
+            motionPhotoPlan = motionPlan,
+            motionPhotoEncoderSurface = motionSurface.takeIf { !motionSurfaceDisabled },
             listener = object : Camera2Session.Listener {
                 override fun onStreaming(previewSize: dev.astatin3.ma.camera.platform.camera2.FrameSize) {
                     // Re-assert the streamed size: same size as pinned, so
@@ -221,6 +279,12 @@ internal class Camera2PreviewSession(
                             previewSize, snapshot.sensorOrientationDegrees, lensFacing,
                         )
                     }
+                }
+
+                override fun onMotionSurfaceDropped() {
+                    Log.status("Camera2Preview", "Motion Photo encoder target rejected, using engine path")
+                    motionSurfaceDisabled = true
+                    releaseMotionSurface()
                 }
 
                 override fun onError(message: String) {
@@ -255,6 +319,13 @@ internal class Camera2PreviewSession(
         surfaceOpen = false
         session?.close()
         session = null
+        // Release the persistent encoder surface after the session teardown
+        // queued above (the capture session still lists it as an output).
+        val surface = motionSurface
+        motionSurface = null
+        if (surface != null && !executor.tryExecute { runCatching { surface.release() } }) {
+            runCatching { surface.release() }
+        }
         failures.close()
         // Runs from the preview's disposal on the main thread: teardown is
         // already queued on the executor, so quit it without joining. Joining

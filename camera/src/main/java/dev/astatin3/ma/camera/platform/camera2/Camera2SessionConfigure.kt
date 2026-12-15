@@ -15,6 +15,8 @@ import android.view.Surface
 internal fun Camera2Session.configureSession(opened: DeviceHandle, gen: Long, reuseOutputs: Boolean = false) {
     val surface = previewSurface ?: return
     if (transition(SessionEvent.CONFIGURE_REQUESTED) !is TransitionResult.Applied) return
+    motionRecordingActive = false
+    motionPhotoRecordingAvailable = false
     if (reuseOutputs) {
         // Retry after a stream-combo failure dropped analysis: every
         // other output already exists; only the capture session is new.
@@ -118,6 +120,7 @@ internal fun Camera2Session.configureSession(opened: DeviceHandle, gen: Long, re
         "configure attempt gen=$gen reuse=$reuseOutputs hw=${snapshot.hardwareLevel} " +
             "preview=${previewSurface?.let { "set" }} jpeg=$jpegSize jpegR=$jpegRSize " +
             "ring=$selectedRingSize raw=$selectedRawSize/${selectedRawFormat} analysis=$selectedAnalysisSize " +
+            "motion=${motionPhotoEncoderSurface?.let { "set" }} " +
             "caps=${snapshot.availableCapabilities} maxJpeg=${StreamSelection.supportedJpegSizes(snapshot).maxByOrNull { it.area }} " +
             "maxYuv=${StreamSelection.supportedYuvSizes(snapshot).maxByOrNull { it.area }}",
     )
@@ -128,36 +131,65 @@ internal fun Camera2Session.configureSession(opened: DeviceHandle, gen: Long, re
 internal fun Camera2Session.configuredSurfaces(): List<Surface> = listOfNotNull(
     previewSurface, stillOutput?.surface, ultraHdrOutput?.surface,
     ringOutput?.surface, rawRingOutput?.surface, analysisOutput?.surface,
+    motionPhotoEncoderSurface?.takeIf { !motionComboDropped },
 )
 
 /**
  * Creates the capture session over [configuredSurfaces]. A synchronous
- * create failure with analysis present drops analysis and retries once
- * without it; an asynchronous configure failure takes the same path in
- * [SessionCallbackImpl.onConfigureFailed]. Analysis never costs preview.
+ * create failure with an optional output present drops the Motion Photo
+ * encoder target first, then analysis, and retries without it; an
+ * asynchronous configure failure takes the same path in
+ * [SessionCallbackImpl.onConfigureFailed]. Neither optional output costs
+ * preview or stills.
  */
 internal fun Camera2Session.createCaptureSessionWithAnalysisFallback(opened: DeviceHandle, gen: Long) {
-    val callback = SessionCallbackImpl(gen)
     val ringSize = ringSize
-    runCatching {
-        if (ringOutput != null && ringSize != null && snapshot.supportsYuvRingReprocess) {
-            opened.createReprocessableCaptureSession(
-                ReprocessInputConfig(ringSize.width, ringSize.height, ImageFormat.YUV_420_888),
-                configuredSurfaces(),
-                callback,
-            )
-        } else {
-            opened.createCaptureSession(configuredSurfaces(), callback)
-        }
-    }.onFailure {
-        if (analysisOutput != null && !analysisComboDropped) {
-            dropAnalysisOutput()
-            createCaptureSessionWithAnalysisFallback(opened, gen)
-        } else {
+    while (true) {
+        val callback = SessionCallbackImpl(gen)
+        val createFailure = runCatching {
+            if (ringOutput != null && ringSize != null && snapshot.supportsYuvRingReprocess) {
+                opened.createReprocessableCaptureSession(
+                    ReprocessInputConfig(ringSize.width, ringSize.height, ImageFormat.YUV_420_888),
+                    configuredSurfaces(),
+                    callback,
+                )
+            } else {
+                opened.createCaptureSession(configuredSurfaces(), callback)
+            }
+        }.exceptionOrNull()
+        if (createFailure == null) return
+        if (!dropNextOptionalOutput()) {
             dispatch(gen, SessionEvent.CONFIGURE_FAILED)
-            reportError("createCaptureSession failed: ${it.message}")
+            reportError("createCaptureSession failed: ${createFailure.message}")
+            return
         }
     }
+}
+
+/**
+ * Drops the next optional stream after a configure failure: the Motion
+ * Photo encoder target first (the take falls back to the engine-owned
+ * session), then the analysis output. Returns false when neither is left.
+ */
+internal fun Camera2Session.dropNextOptionalOutput(): Boolean = when {
+    motionPhotoEncoderSurface != null && !motionComboDropped -> {
+        dropMotionPhotoSurface()
+        true
+    }
+    analysisOutput != null && !analysisComboDropped -> {
+        dropAnalysisOutput()
+        true
+    }
+    else -> false
+}
+
+/** Drops the Motion Photo encoder target (combo degrade); preview/stills keep serving. */
+internal fun Camera2Session.dropMotionPhotoSurface() {
+    motionComboDropped = true
+    motionRecordingActive = false
+    motionPhotoRecordingAvailable = false
+    motionPhotoEncoderSurface = null
+    listener?.onMotionSurfaceDropped()
 }
 
 /** Drops the analysis output (combo degrade); preview/still keep serving. */

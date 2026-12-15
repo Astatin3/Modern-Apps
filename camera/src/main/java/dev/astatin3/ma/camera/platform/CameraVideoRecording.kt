@@ -111,7 +111,10 @@ fun CameraViewModel.toggleRecording() {
 }
 
 @android.annotation.SuppressLint("MissingPermission")
-internal fun CameraViewModel.startRecording(timedSeconds: Int? = null) {
+internal fun CameraViewModel.startRecording(
+    timedSeconds: Int? = null,
+    forceLegacyMotion: Boolean = false,
+) {
     if (isRecordingMutable.value || camera2RecordingMutable.value) return
     val recordingMode = cameraModeMutable.value
     // A timed Motion Photo capture is a PHOTO-mode shot on the video pipeline:
@@ -124,6 +127,19 @@ internal fun CameraViewModel.startRecording(timedSeconds: Int? = null) {
     // keeps rendering instead of freezing while the camera is prepared.
     val settings = bindTimeSettings.value
     val facing = selectedLensMutable.value?.facing ?: currentLensFacing()
+    if (timedSeconds != null && !forceLegacyMotion) {
+        val session = activeCamera2Session
+        val plan = session?.motionPhotoPlan
+        if (
+            session != null && plan != null &&
+            session.motionPhotoRecordingAvailable &&
+            session.motionPhotoEncoderSurface != null &&
+            plan.matches(facing, settings.videoCodec)
+        ) {
+            startSessionMotionPhoto(session, plan, timedSeconds)
+            return
+        }
+    }
     val timestamp = MediaStoreSaver.timestamp()
     val displayName = "${recordingPrefix(recordingMode)}_$timestamp"
     val cacheFile = java.io.File(app.cacheDir, "VID_$timestamp.mp4")
@@ -430,6 +446,14 @@ fun CameraViewModel.stopCamera2Recording() {
     state.timedCaptureStopJob = null
     stopRecordingTimer()
     isRecordingMutable.value = false
+    // A Motion Photo take lives in the preview session: stop the encoder
+    // target and finalize its file off-main; the camera itself is untouched.
+    // The recorder's discard/finalize callback clears the busy state.
+    val motionRecorder = state.motionRecorder
+    if (motionRecorder != null) {
+        timedCaptureScope.launch(Dispatchers.IO) { motionRecorder.stop() }
+        return
+    }
     if (state.startInFlight) {
         // The engine is opening the camera off the main thread. Do not race a
         // stop into it: the start coroutine owns that window and discards the
@@ -521,6 +545,193 @@ private fun CameraViewModel.onCamera2RecordingFinalized(
         saveVideoStaged(displayName, fileToSave)?.let { setLastCaptureUri(it) }
         fileToSave.delete()
     }
+}
+
+/**
+ * Starts a Motion Photo take on the live preview session: no teardown, no
+ * recording viewfinder, no engine. Encoder/muxer setup runs off-main; the
+ * session adds its persistent encoder target to the repeating request and
+ * the preview keeps streaming. Falls back to the engine-owned path on any
+ * pre-stream failure (and on a session without the encoder target).
+ */
+@android.annotation.SuppressLint("MissingPermission")
+private fun CameraViewModel.startSessionMotionPhoto(
+    session: dev.astatin3.ma.camera.platform.camera2.Camera2Session,
+    plan: RecordingPlan,
+    seconds: Int,
+) {
+    val inputSurface = session.motionPhotoEncoderSurface
+    if (inputSurface == null) {
+        startRecording(timedSeconds = seconds, forceLegacyMotion = true)
+        return
+    }
+    val state = camera2RecordingState
+    val timestamp = MediaStoreSaver.timestamp()
+    val cacheFile = java.io.File(app.cacheDir, "VID_$timestamp.mp4")
+    val recordingMode = cameraModeMutable.value
+    state.outputFile = cacheFile
+    state.displayName = "VID_$timestamp"
+    state.mode = recordingMode
+    state.timestamp = timestamp
+    state.pendingAudioEnabled = false
+    state.startPending = true
+    state.startLaunched = false
+    state.startInFlight = false
+    state.startCancelled = false
+    state.timedCaptureStopJob?.cancel()
+    state.timedCaptureStopJob = null
+    state.timedCaptureSeconds = seconds
+    // Deliberately NOT camera2RecordingMutable: the live preview keeps the
+    // viewfinder and the take never enters the recording UI.
+    isCapturingMutable.value = true
+
+    recordingWithAv1 = plan.useAv1
+    recordingWithHevc = plan.useHevc
+    boundVideoQualityTier = plan.tier
+    val decision = computeAdaptiveBitrateDecision(plan.tier, boostAllowed = plan.boostAllowed)
+    boundVideoBitrateBps = decision.bitrateBps
+    if (decision.forcedReduction) {
+        val noteRes = if (
+            dev.astatin3.ma.camera.domain.AdaptiveReduction.LOW_STORAGE in decision.reductions
+        ) {
+            dev.astatin3.ma.camera.R.string.lower_bitrate_low_storage
+        } else {
+            dev.astatin3.ma.camera.R.string.lower_bitrate_thermal
+        }
+        com.vayunmathur.library.util.AppMessages.show(app.getString(noteRes))
+    }
+    val config = CustomRecordingConfig(
+        width = plan.tier.width,
+        height = plan.tier.height,
+        fps = 30,
+        videoMime = plan.mime,
+        audioEnabled = false,
+        orientationDegrees = captureRotationDegrees(
+            plan.sensorOrientationDegrees,
+            plan.snapshotLensFacing,
+        ),
+        zoomRatio = effectiveZoomRatioForMode(recordingMode, zoomRatioMutable.value),
+    )
+    lateinit var recorder: SessionMotionPhotoRecorder
+    recorder = SessionMotionPhotoRecorder(
+        session = session,
+        inputSurface = inputSurface,
+        config = config,
+        outputFile = cacheFile,
+        initialBitrateBps = decision.bitrateBps,
+        onStreaming = { onSessionMotionPhotoStreaming(recorder) },
+        onFinalized = { outcome -> postSessionMotionPhotoFinalized(recorder, outcome) },
+        onDiscarded = { postSessionMotionPhotoDiscarded(recorder) },
+        onRetryLegacy = { postSessionMotionPhotoRetry(recorder) },
+    )
+    state.motionRecorder = recorder
+    state.startJob = viewModelScope.launch(Dispatchers.IO) { recorder.start() }
+}
+
+/** Starts the timed auto-stop once the take's encoder target is streaming. */
+private fun CameraViewModel.onSessionMotionPhotoStreaming(recorder: SessionMotionPhotoRecorder) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        val state = camera2RecordingState
+        if (state.motionRecorder !== recorder || !state.startPending) return@post
+        state.startPending = false
+        val seconds = state.timedCaptureSeconds ?: return@post
+        state.timedCaptureStopJob = timedCaptureScope.launch {
+            delay(seconds * 1000L)
+            if (camera2RecordingState.motionRecorder === recorder) stopCamera2Recording()
+        }
+    }
+}
+
+private fun CameraViewModel.postSessionMotionPhotoFinalized(
+    recorder: SessionMotionPhotoRecorder,
+    outcome: VideoRecordingOutcome,
+) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        onSessionMotionPhotoFinalized(recorder, outcome)
+    }
+}
+
+private fun CameraViewModel.postSessionMotionPhotoDiscarded(recorder: SessionMotionPhotoRecorder) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        val state = camera2RecordingState
+        if (state.motionRecorder !== recorder) return@post
+        state.motionRecorder = null
+        clearSessionMotionState(state)
+        isCapturingMutable.value = false
+    }
+}
+
+private fun CameraViewModel.postSessionMotionPhotoRetry(recorder: SessionMotionPhotoRecorder) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        val state = camera2RecordingState
+        if (state.motionRecorder !== recorder) return@post
+        val seconds = state.timedCaptureSeconds
+        state.motionRecorder = null
+        clearSessionMotionState(state)
+        val stillEligible =
+            cameraModeMutable.value == CameraMode.PHOTO &&
+                motionPhotoDurationMutable.value.isEnabled &&
+                activeCamera2Session === recorder.session &&
+                recorder.sessionUsable
+        if (seconds != null && stillEligible) {
+            startRecording(timedSeconds = seconds, forceLegacyMotion = true)
+        } else {
+            // The user left PHOTO/Motion Photo or the preview session is
+            // already closing: never reopen the camera for a take whose
+            // session no longer exists.
+            isCapturingMutable.value = false
+        }
+    }
+}
+
+private fun CameraViewModel.onSessionMotionPhotoFinalized(
+    recorder: SessionMotionPhotoRecorder,
+    outcome: VideoRecordingOutcome,
+) {
+    val state = camera2RecordingState
+    if (state.motionRecorder !== recorder) {
+        // A stop/discard already detached this take; its staged file is not
+        // one the user asked to keep.
+        outcome.outputFile.delete()
+        return
+    }
+    val cacheFile = outcome.outputFile
+    val displayName = state.displayName ?: cacheFile.nameWithoutExtension
+    state.motionRecorder = null
+    clearSessionMotionState(state)
+    isCapturingMutable.value = false
+    if (outcome.error != null) {
+        Log.error("MotionPhoto", "Recording failed; discarding ${cacheFile.name}", outcome.error)
+        cacheFile.delete()
+        com.vayunmathur.library.util.AppMessages.show(
+            app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed)
+        )
+        return
+    }
+    timedCaptureScope.launch(Dispatchers.IO) {
+        if (!cacheFile.exists()) return@launch
+        saveVideoStaged(displayName, cacheFile)?.let { setLastCaptureUri(it) }
+        cacheFile.delete()
+    }
+}
+
+private fun CameraViewModel.clearSessionMotionState(state: Camera2RecordingState) {
+    state.outputFile = null
+    state.displayName = null
+    state.mode = null
+    state.timestamp = null
+    state.pendingAudioEnabled = false
+    state.pendingCameraId = null
+    state.previewSurface = null
+    state.previewStreamSize = null
+    state.startPending = false
+    state.startLaunched = false
+    state.startJob = null
+    state.startInFlight = false
+    state.startCancelled = false
+    state.timedCaptureStopJob?.cancel()
+    state.timedCaptureStopJob = null
+    state.timedCaptureSeconds = null
 }
 
 /** Filename prefix per recording mode. */

@@ -60,7 +60,7 @@ fun CameraScreen(
     // A take must outlive the screen timeout: without keep-screen-on the system
     // disables the camera when the display sleeps (CAMERA_DISABLED), aborting the
     // recording mid-flight. Held for every recording flag, released on stop/dispose.
-    val keepScreenOn = state.isRecording || state.camera2Recording
+    val keepScreenOn = state.isRecording || state.camera2Recording || state.isCapturing
     val window = LocalContext.current.findActivity()?.window
     DisposableEffect(keepScreenOn, window) {
         val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON

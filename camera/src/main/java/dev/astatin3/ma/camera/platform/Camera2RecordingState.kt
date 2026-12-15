@@ -12,6 +12,12 @@ internal class Camera2RecordingState {
     /** Live Camera2 recording engine (video modes); null when not recording. */
     var engine: Camera2VideoRecordingEngine? = null
 
+    /**
+     * Motion Photo take running inside the live preview session (no engine,
+     * no camera teardown); null when no take is in flight.
+     */
+    var motionRecorder: SessionMotionPhotoRecorder? = null
+
     /** Staged output file of the in-flight Camera2 recording. */
     var outputFile: java.io.File? = null
 

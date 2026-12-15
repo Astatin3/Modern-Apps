@@ -263,7 +263,11 @@ internal fun CameraViewModel.captureMotionPhoto() {
     startRecording(timedSeconds = motionPhotoDurationMutable.value.seconds)
     // startRecording refuses when it has no camera id (it surfaces the
     // error itself); the shutter must not stay claimed with no clip coming.
-    if (!camera2RecordingMutable.value) isCapturingMutable.value = false
+    // The in-session take does not set camera2Recording but is owned by its
+    // recorder, so keep isCapturing claimed until that recorder reports.
+    if (!camera2RecordingMutable.value && camera2RecordingState.motionRecorder == null) {
+        isCapturingMutable.value = false
+    }
 }
 
 /** Signals the UI that the sensor started exposing a still. */

@@ -48,6 +48,13 @@ class Camera2RecordingCore(
     ownership: RecordingSessionOwnership = RecordingSessionOwnership.ENGINE_OWNED,
     /** Live input-device list for [config]'s preferred-device choice (engine-supplied). */
     private val audioInputDevices: () -> List<android.media.AudioDeviceInfo> = { emptyList() },
+    /**
+     * Caller-owned persistent input surface already configured as a camera
+     * session target (Motion Photo in-session recording). When set the core
+     * attaches the codec to it and never releases it; null keeps the
+     * engine-owned [MediaCodec.createInputSurface] path.
+     */
+    private val persistentInputSurface: Surface? = null,
 ) {
     val lifecycle = SharedRecordingCoreLifecycle(ownership)
     private val encoderHandoff = EncoderSurfaceHandoff()
@@ -87,6 +94,10 @@ class Camera2RecordingCore(
     /** Frames written on the slo-mo path (synthesized playback PTS source). */
     private var videoFrameIndex = 0L
 
+    /** Muxed video samples, used to tell an empty stop from a real take. */
+    @Volatile var writtenVideoSamples = 0
+        private set
+
     @Volatile private var draining = false
     private var drainThread: Thread? = null
     private var audioThread: Thread? = null
@@ -110,7 +121,12 @@ class Camera2RecordingCore(
         preparedEncoderSurface?.let { return it }
         return try {
             if (videoCodec == null) configureVideoCodec()
-            val surface = videoCodec!!.createInputSurface()
+            val surface = if (persistentInputSurface != null) {
+                videoCodec!!.setInputSurface(persistentInputSurface)
+                persistentInputSurface
+            } else {
+                videoCodec!!.createInputSurface()
+            }
             encoderHandoff.markSurfaceExposed()
             lifecycle.markSurfacePrepared()
             preparedEncoderSurface = surface
@@ -401,6 +417,7 @@ class Camera2RecordingCore(
                             )
                         }
                         muxer?.writeSampleData(trackIndex, buffer, adjusted)
+                        if (isVideo) writtenVideoSamples++
                     }
                     codec.releaseOutputBuffer(index, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
@@ -551,7 +568,9 @@ class Camera2RecordingCore(
         try { videoCodec?.stop() } catch (_: Exception) {}
         try { videoCodec?.release() } catch (_: Exception) {}
         try { muxer?.release() } catch (_: Exception) {}
-        try { preparedEncoderSurface?.release() } catch (_: Exception) {}
+        if (persistentInputSurface == null) {
+            try { preparedEncoderSurface?.release() } catch (_: Exception) {}
+        }
         preparedEncoderSurface = null
         encoderHandoff.markReleased()
         lifecycle.markReleased()

@@ -55,46 +55,7 @@ internal fun buildRecordingPlan(
         null
     } else {
         val snapshot = CharacteristicsFacade.tryFromCameraManager(manager, cameraId)?.snapshot
-        val useAv1 = codec == VideoCodec.AV1 && CodecSupport.isHardwareAv1EncoderAvailable
-        val useHevc = !useAv1 && codec != VideoCodec.AVC && CodecSupport.isHevcEncoderAvailable
-        val mime = when {
-            useAv1 -> android.media.MediaFormat.MIMETYPE_VIDEO_AV1
-            useHevc -> android.media.MediaFormat.MIMETYPE_VIDEO_HEVC
-            else -> android.media.MediaFormat.MIMETYPE_VIDEO_AVC
-        }
-        // Tier must also be a stream size this lens advertises (PRIVATE is the
-        // honest proxy for the encoder surface): a tier the HAL cannot stream
-        // fails the capture-session configure, as UHD on a 1080p front lens does.
-        val privateSizes = snapshot?.streamConfig
-            ?.sizesFor(android.graphics.ImageFormat.PRIVATE).orEmpty()
-        val tier = listOf(
-            VideoQualityTier.UHD,
-            VideoQualityTier.FHD,
-            VideoQualityTier.HD,
-            VideoQualityTier.SD,
-        ).firstOrNull { candidate ->
-            (privateSizes.isEmpty() || privateSizes.any {
-                it.width == candidate.width && it.height == candidate.height
-            }) && CodecSupport.supportsVideoBitrate(
-                mime, candidate.width, candidate.height, VIDEO_BITRATE_PROBE_FPS, candidate.baseBitrateBps
-            )
-        } ?: VideoQualityTier.FHD
-        val boostedBps = (tier.baseBitrateBps *
-            AdaptiveVideoBitratePolicy.HIGH_MOTION_BOOST_FACTOR).roundToInt()
-        RecordingPlan(
-            facing = facing,
-            codec = codec,
-            cameraId = cameraId,
-            mime = mime,
-            useAv1 = useAv1,
-            useHevc = useHevc,
-            tier = tier,
-            sensorOrientationDegrees = snapshot?.sensorOrientationDegrees ?: 0,
-            snapshotLensFacing = snapshot?.lensFacing,
-            boostAllowed = CodecSupport.supportsVideoBitrate(
-                mime, tier.width, tier.height, VIDEO_BITRATE_PROBE_FPS, boostedBps,
-            ),
-        )
+        buildRecordingPlan(snapshot, cameraId, facing, codec)
     }
 } catch (e: RuntimeException) {
     Log.status("Camera2Recorder", "Recording plan probe failed for $facing", e)
@@ -102,6 +63,59 @@ internal fun buildRecordingPlan(
 } catch (e: android.hardware.camera2.CameraAccessException) {
     Log.status("Camera2Recorder", "Recording plan probe failed for $facing", e)
     null
+}
+
+/**
+ * Plan for an already-resolved lens and snapshot. The preview session uses
+ * this when it prepares the Motion Photo encoder surface, so the surface
+ * size and mime are exactly the plan a press would record with.
+ */
+internal fun buildRecordingPlan(
+    snapshot: dev.astatin3.ma.camera.platform.camera2.LensCharacteristicsSnapshot?,
+    cameraId: String,
+    facing: LensFacing,
+    codec: VideoCodec,
+): RecordingPlan {
+    val useAv1 = codec == VideoCodec.AV1 && CodecSupport.isHardwareAv1EncoderAvailable
+    val useHevc = !useAv1 && codec != VideoCodec.AVC && CodecSupport.isHevcEncoderAvailable
+    val mime = when {
+        useAv1 -> android.media.MediaFormat.MIMETYPE_VIDEO_AV1
+        useHevc -> android.media.MediaFormat.MIMETYPE_VIDEO_HEVC
+        else -> android.media.MediaFormat.MIMETYPE_VIDEO_AVC
+    }
+    // Tier must also be a stream size this lens advertises (PRIVATE is the
+    // honest proxy for the encoder surface): a tier the HAL cannot stream
+    // fails the capture-session configure, as UHD on a 1080p front lens does.
+    val privateSizes = snapshot?.streamConfig
+        ?.sizesFor(android.graphics.ImageFormat.PRIVATE).orEmpty()
+    val tier = listOf(
+        VideoQualityTier.UHD,
+        VideoQualityTier.FHD,
+        VideoQualityTier.HD,
+        VideoQualityTier.SD,
+    ).firstOrNull { candidate ->
+        (privateSizes.isEmpty() || privateSizes.any {
+            it.width == candidate.width && it.height == candidate.height
+        }) && CodecSupport.supportsVideoBitrate(
+            mime, candidate.width, candidate.height, VIDEO_BITRATE_PROBE_FPS, candidate.baseBitrateBps
+        )
+    } ?: VideoQualityTier.FHD
+    val boostedBps = (tier.baseBitrateBps *
+        AdaptiveVideoBitratePolicy.HIGH_MOTION_BOOST_FACTOR).roundToInt()
+    return RecordingPlan(
+        facing = facing,
+        codec = codec,
+        cameraId = cameraId,
+        mime = mime,
+        useAv1 = useAv1,
+        useHevc = useHevc,
+        tier = tier,
+        sensorOrientationDegrees = snapshot?.sensorOrientationDegrees ?: 0,
+        snapshotLensFacing = snapshot?.lensFacing,
+        boostAllowed = CodecSupport.supportsVideoBitrate(
+            mime, tier.width, tier.height, VIDEO_BITRATE_PROBE_FPS, boostedBps,
+        ),
+    )
 }
 
 /**
