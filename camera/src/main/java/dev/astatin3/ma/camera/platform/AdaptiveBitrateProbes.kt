@@ -1,6 +1,5 @@
 package dev.astatin3.ma.camera.platform
 
-import android.media.MediaFormat
 import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
@@ -11,7 +10,6 @@ import dev.astatin3.ma.camera.domain.AdaptiveVideoBitratePolicy
 import dev.astatin3.ma.camera.domain.FrameDiffSample
 import dev.astatin3.ma.camera.domain.ThermalPressure
 import dev.astatin3.ma.camera.domain.VideoQualityTier
-import kotlin.math.roundToInt
 
 /** Frame rate the ladder/boost probe is sized at (the video session's fixed rate). */
 internal const val VIDEO_BITRATE_PROBE_FPS = 30
@@ -64,24 +62,14 @@ internal fun CameraViewModel.probeThermalPressure(): ThermalPressure {
 
 /**
  * The adaptive decision for [baseTier] from live probes: the estimator's latest
- * classification, free storage, thermal status, and (only when a boost could
- * apply) the encoder range probe for the codec the Recorder will be built with.
+ * classification, free storage and thermal status, plus the [boostAllowed]
+ * encoder verdict the recording plan cached off the main thread (only a boost
+ * that can apply is probed there).
  */
 internal fun CameraViewModel.computeAdaptiveBitrateDecision(
     baseTier: VideoQualityTier,
-    useAv1: Boolean,
-    useHevc: Boolean,
+    boostAllowed: Boolean,
 ): AdaptiveBitrateDecision {
-    val boostedBps = (baseTier.baseBitrateBps *
-        AdaptiveVideoBitratePolicy.HIGH_MOTION_BOOST_FACTOR).roundToInt()
-    val mime = when {
-        useAv1 -> MediaFormat.MIMETYPE_VIDEO_AV1
-        useHevc -> MediaFormat.MIMETYPE_VIDEO_HEVC
-        else -> MediaFormat.MIMETYPE_VIDEO_AVC
-    }
-    val boostAllowed = CodecSupport.supportsVideoBitrate(
-        mime, baseTier.width, baseTier.height, VIDEO_BITRATE_PROBE_FPS, boostedBps
-    )
     val decision = AdaptiveVideoBitratePolicy.decide(
         AdaptiveBitrateInput(
             baseTier = baseTier,

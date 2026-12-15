@@ -463,6 +463,15 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     internal val camera2RecordingMutable get() = camera2RecordingState.recordingActive
     val camera2Recording = camera2RecordingState.recordingActive.asStateFlow()
 
+    /**
+     * Last off-main-thread recording plan (codec/lens/tier probes), reused
+     * by the record press. Refreshed by the startup warm-up whenever the
+     * facing or codec changes; never read or written on the main thread
+     * except to hand the value over (see [recordingPlanFor]).
+     */
+    @Volatile
+    internal var cachedRecordingPlan: RecordingPlan? = null
+
     // IMAGE_CAPTURE (system "take a photo") intent state. When capturing for a caller, we either
     // write the full-res JPEG to their EXTRA_OUTPUT Uri, or hand back a downscaled thumbnail.
     var captureForResult: Boolean = false

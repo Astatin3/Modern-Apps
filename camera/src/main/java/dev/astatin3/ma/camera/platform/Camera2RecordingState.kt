@@ -51,6 +51,20 @@ internal class Camera2RecordingState {
     /** True once a pending start has been launched (starts at most once). */
     var startLaunched: Boolean = false
 
+    /**
+     * The off-main-thread plan/build coroutine of a pending start. Cancelled
+     * by [CameraViewModel.stopCamera2Recording] before the engine is built;
+     * never cancelled while [startInFlight] (that coroutine still has to
+     * stop the engine it is opening).
+     */
+    var startJob: kotlinx.coroutines.Job? = null
+
+    /** True while [Camera2VideoRecordingEngine.start] runs off the main thread. */
+    var startInFlight: Boolean = false
+
+    /** A stop arrived while [startInFlight]; the start coroutine discards the take. */
+    var startCancelled: Boolean = false
+
     /** Live Camera2 slo-mo recording core; null when idle. */
     var sloMoCore: Camera2RecordingCore? = null
     var sloMoOutputFile: java.io.File? = null

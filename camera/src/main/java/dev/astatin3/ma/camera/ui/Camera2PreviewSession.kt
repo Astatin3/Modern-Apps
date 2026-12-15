@@ -256,7 +256,11 @@ internal class Camera2PreviewSession(
         session?.close()
         session = null
         failures.close()
-        executor.shutdown()
+        // Runs from the preview's disposal on the main thread: teardown is
+        // already queued on the executor, so quit it without joining. Joining
+        // here blocked the UI for the camera close (~200 ms) and froze the
+        // viewfinder on every mode/recording switch.
+        executor.shutdown(timeoutMs = 0)
     }
 
     private companion object {

@@ -3,8 +3,13 @@ package dev.astatin3.ma.camera.platform
 import androidx.lifecycle.viewModelScope
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.data.loadSettings
+import dev.astatin3.ma.camera.domain.LensFacing
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Startup sequencing for [CameraViewModel]: the synchronous startup-lens
@@ -64,6 +69,30 @@ internal fun CameraViewModel.runStartupSequence() {
     // path: StillEncoder only reads the verdict at shot time.
     viewModelScope.launch(Dispatchers.Default) {
         AvifCodecProbe.warmUp()
+    }
+    // Keep the record-start plan (Camera2 id, encoder mime, quality tier and
+    // adaptive-boost probe) warm off the main thread: the shutter press must
+    // not enumerate encoders or read HAL characteristics while the viewfinder
+    // is live. Rebuilt whenever the facing or the selected codec changes.
+    viewModelScope.launch {
+        combine(selectedLensMutable, lensFacingMutable, bindTimeSettings) { lens, facingRaw, settings ->
+            val facing = lens?.facing ?: if (
+                facingRaw == android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT
+            ) {
+                LensFacing.FRONT
+            } else {
+                LensFacing.BACK
+            }
+            facing to settings.videoCodec
+        }
+            .distinctUntilChanged()
+            .collectLatest { (facing, codec) ->
+                val manager = app.getSystemService(android.hardware.camera2.CameraManager::class.java)
+                    ?: return@collectLatest
+                withContext(Dispatchers.Default) {
+                    buildRecordingPlan(manager, facing, codec)
+                }?.let { cachedRecordingPlan = it }
+            }
     }
     // DEBUG: Night mode resolution question – extension uses default resolution vs max-res,
     // may be lower so can't take full quality?

@@ -191,6 +191,8 @@ private class Camera2NightPreviewSession(
 
     fun close() {
         session?.close()
-        executor.shutdown()
+        // Disposal runs on the main thread; the queued teardown finishes on
+        // the executor itself, so never join it here.
+        executor.shutdown(timeoutMs = 0)
     }
 }

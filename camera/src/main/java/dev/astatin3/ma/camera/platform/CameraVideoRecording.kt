@@ -9,8 +9,11 @@ import dev.astatin3.ma.camera.data.saveVideoStaged
 import dev.astatin3.ma.camera.data.scanSafDoc
 import dev.astatin3.ma.camera.data.setLastCaptureUri
 import dev.astatin3.ma.camera.data.updateLocation
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @android.annotation.SuppressLint("MissingPermission")
 fun CameraViewModel.toggleHighSpeedRecording() {
@@ -116,75 +119,11 @@ internal fun CameraViewModel.startRecording(timedSeconds: Int? = null) {
     // stop/pause flow.
     val timed = timedSeconds != null
 
-    // Codec choice from the bind-time settings snapshot, probed against the
-    // platform encoder registry (the Camera2 engine configures MediaCodec
-    // directly; an encoder that cannot take the size/rate rejects the tier).
-    val selectedCodec = bindTimeSettings.value.videoCodec
-    val useAv1 = selectedCodec == VideoCodec.AV1 && CodecSupport.isHardwareAv1EncoderAvailable
-    val useHevc = !useAv1 && selectedCodec != VideoCodec.AVC && CodecSupport.isHevcEncoderAvailable
-    recordingWithAv1 = useAv1
-    recordingWithHevc = useHevc
-    val mime = when {
-        useAv1 -> android.media.MediaFormat.MIMETYPE_VIDEO_AV1
-        useHevc -> android.media.MediaFormat.MIMETYPE_VIDEO_HEVC
-        else -> android.media.MediaFormat.MIMETYPE_VIDEO_AVC
-    }
-    // Tier must also be a stream size this lens advertises (PRIVATE is the
-    // honest proxy for the encoder surface): a tier the HAL cannot stream
-    // fails the capture-session configure, as UHD on a 1080p front lens does.
-    val manager0 = app.getSystemService(android.hardware.camera2.CameraManager::class.java)
-    val facing0 = selectedLensMutable.value?.facing ?: currentLensFacing()
-    val cameraId0 = manager0?.let {
-        dev.astatin3.ma.camera.platform.camera2.CharacteristicsFacade.resolveCamera2Id(it, facing0)
-    }
-    val snapshot0 = if (manager0 != null && cameraId0 != null) {
-        dev.astatin3.ma.camera.platform.camera2.CharacteristicsFacade
-            .tryFromCameraManager(manager0, cameraId0)?.snapshot
-    } else {
-        null
-    }
-    val privateSizes = snapshot0?.streamConfig
-        ?.sizesFor(android.graphics.ImageFormat.PRIVATE).orEmpty()
-    val tier = listOf(
-        dev.astatin3.ma.camera.domain.VideoQualityTier.UHD,
-        dev.astatin3.ma.camera.domain.VideoQualityTier.FHD,
-        dev.astatin3.ma.camera.domain.VideoQualityTier.HD,
-        dev.astatin3.ma.camera.domain.VideoQualityTier.SD,
-    ).firstOrNull { candidate ->
-        (privateSizes.isEmpty() || privateSizes.any {
-            it.width == candidate.width && it.height == candidate.height
-        }) && CodecSupport.supportsVideoBitrate(
-            mime, candidate.width, candidate.height, 30, candidate.baseBitrateBps
-        )
-    } ?: dev.astatin3.ma.camera.domain.VideoQualityTier.FHD
-    boundVideoQualityTier = tier
-
-    val decision = computeAdaptiveBitrateDecision(tier, useAv1 = useAv1, useHevc = useHevc)
-    boundVideoBitrateBps = decision.bitrateBps
-    if (decision.forcedReduction) {
-        // The one user-visible adaptive note, and only for a forced cut:
-        // scene-only savings stay silent by design.
-        val noteRes = if (
-            dev.astatin3.ma.camera.domain.AdaptiveReduction.LOW_STORAGE in decision.reductions
-        ) {
-            dev.astatin3.ma.camera.R.string.lower_bitrate_low_storage
-        } else {
-            dev.astatin3.ma.camera.R.string.lower_bitrate_thermal
-        }
-        com.vayunmathur.library.util.AppMessages.show(app.getString(noteRes))
-    }
-
-    // Camera2 id for the selected lens (CameraManager ids only, never the
-    // lens's logical id — see the slo-mo glue for the same contract).
-    val cameraId = cameraId0
-    if (cameraId == null) {
-        Log.error("Camera2Recorder", "No Camera2 id for facing $facing0; recording not started")
-        com.vayunmathur.library.util.AppMessages.show(
-            app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed)
-        )
-        return
-    }
-
+    // Only cheap reads happen on the record path: the codec/lens/tier probes
+    // live in RecordingPlan and run off the main thread, so the viewfinder
+    // keeps rendering instead of freezing while the camera is prepared.
+    val settings = bindTimeSettings.value
+    val facing = selectedLensMutable.value?.facing ?: currentLensFacing()
     val timestamp = MediaStoreSaver.timestamp()
     val displayName = "${recordingPrefix(recordingMode)}_$timestamp"
     val cacheFile = java.io.File(app.cacheDir, "VID_$timestamp.mp4")
@@ -192,45 +131,23 @@ internal fun CameraViewModel.startRecording(timedSeconds: Int? = null) {
         (recordingMode == CameraMode.VIDEO || recordingMode == CameraMode.CINEMATIC) &&
         !micMutedMutable.value
 
-    val config = CustomRecordingConfig(
-        width = tier.width,
-        height = tier.height,
-        fps = 30,
-        videoMime = mime,
-        audioEnabled = audioEnabled,
-        // Physical mic from the bind-time snapshot (held during a take).
-        audioInputDevice = bindTimeSettings.value.audioInputDevice,
-        // Rotation decided at record start from this lens's sensor
-        // orientation + the physical display rotation.
-        orientationDegrees = snapshot0?.let {
-            captureRotationDegrees(it.sensorOrientationDegrees, it.lensFacing)
-        } ?: 0,
-        // Framing decided at record start: the zoom the user framed the
-        // preview with. The engine owns a different session than the
-        // preview (torn down above), so this is the only way the saved
-        // video keeps that framing instead of snapping back to 1x.
-        zoomRatio = effectiveZoomRatioForMode(recordingMode, zoomRatioMutable.value),
-    )
-    val controller = dev.astatin3.ma.camera.domain.LiveBitrateController(decision)
-    val engine = Camera2VideoRecordingEngine(
-        context = app,
-        config = config,
-        controller = controller,
-        motionSupplier = { sceneMotionEstimator.lastClassification },
-        onMotionSample = { sample -> onSceneMotionSample(sample) },
-        onError = { e -> onVideoEngineError(e) },
-        onStreaming = { onRecordingStreaming() },
-    )
     // Release the preview session BEFORE arming the recording: teardownSession()
     // stops any live engine, and an armed-but-pending recording is stopped by it
-    // too (it clears startPending and deletes the output file).
+    // too (it deletes the output file).
     teardownSession()
-    camera2RecordingState.engine = engine
-    camera2RecordingState.outputFile = cacheFile
-    camera2RecordingState.displayName = displayName
-    camera2RecordingState.mode = recordingMode
-    camera2RecordingState.timestamp = timestamp
-
+    val state = camera2RecordingState
+    state.outputFile = cacheFile
+    state.displayName = displayName
+    state.mode = recordingMode
+    state.timestamp = timestamp
+    state.pendingAudioEnabled = audioEnabled
+    state.startPending = true
+    state.startLaunched = false
+    state.startInFlight = false
+    state.startCancelled = false
+    state.timedCaptureStopJob?.cancel()
+    state.timedCaptureStopJob = null
+    state.timedCaptureSeconds = timedSeconds
     // The engine owns the camera device: the preview session (Camera2 or
     // any transitional binding) must release it first. Flipping the
     // recording flag switches the viewfinder to the recording preview;
@@ -238,29 +155,97 @@ internal fun CameraViewModel.startRecording(timedSeconds: Int? = null) {
     // then does the engine open the camera against it (see
     // registerRecordingPreviewSurface) — the session's preview target
     // and the on-screen view are the same surface by construction.
-    camera2RecordingState.pendingCameraId = cameraId
-    camera2RecordingState.pendingAudioEnabled = audioEnabled
-    camera2RecordingState.previewStreamSize =
-        dev.astatin3.ma.camera.platform.camera2.FrameSize(
-            minOf(tier.width, RECORDING_PREVIEW_MAX_WIDTH),
-            minOf(tier.height, RECORDING_PREVIEW_MAX_HEIGHT),
-        )
-    camera2RecordingState.startPending = true
-    camera2RecordingState.startLaunched = false
-    camera2RecordingState.timedCaptureStopJob?.cancel()
-    camera2RecordingState.timedCaptureStopJob = null
-    camera2RecordingState.timedCaptureSeconds = timedSeconds
     camera2RecordingMutable.value = true
     // teardownSession() above cleared isCapturing; a timed capture keeps the
     // shutter busy until its clip has been finalized.
     if (timed) isCapturingMutable.value = true
+
+    // Resolve the plan and build the engine off the main thread. The
+    // recording preview's surface may arrive before or after this completes;
+    // both paths call startRecordingEngineIfReady().
+    state.startJob = viewModelScope.launch {
+        val plan = recordingPlanFor(facing, settings.videoCodec)
+        if (!isActive) return@launch
+        if (plan == null) {
+            Log.error("Camera2Recorder", "No Camera2 id for facing $facing; recording not started")
+            abortPendingStart()
+            com.vayunmathur.library.util.AppMessages.show(
+                app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed)
+            )
+            return@launch
+        }
+        // A stop may have cancelled this start while the plan was probed.
+        if (!camera2RecordingMutable.value || !state.startPending) return@launch
+        recordingWithAv1 = plan.useAv1
+        recordingWithHevc = plan.useHevc
+        boundVideoQualityTier = plan.tier
+
+        val decision = computeAdaptiveBitrateDecision(plan.tier, boostAllowed = plan.boostAllowed)
+        boundVideoBitrateBps = decision.bitrateBps
+        if (decision.forcedReduction) {
+            // The one user-visible adaptive note, and only for a forced cut:
+            // scene-only savings stay silent by design.
+            val noteRes = if (
+                dev.astatin3.ma.camera.domain.AdaptiveReduction.LOW_STORAGE in decision.reductions
+            ) {
+                dev.astatin3.ma.camera.R.string.lower_bitrate_low_storage
+            } else {
+                dev.astatin3.ma.camera.R.string.lower_bitrate_thermal
+            }
+            com.vayunmathur.library.util.AppMessages.show(app.getString(noteRes))
+        }
+
+        val config = CustomRecordingConfig(
+            width = plan.tier.width,
+            height = plan.tier.height,
+            fps = 30,
+            videoMime = plan.mime,
+            audioEnabled = audioEnabled,
+            // Physical mic from the bind-time snapshot (held during a take).
+            audioInputDevice = settings.audioInputDevice,
+            // Rotation decided at record start from this lens's sensor
+            // orientation + the physical display rotation.
+            orientationDegrees = captureRotationDegrees(
+                plan.sensorOrientationDegrees,
+                plan.snapshotLensFacing,
+            ),
+            // Framing decided at record start: the zoom the user framed the
+            // preview with. The engine owns a different session than the
+            // preview (torn down above), so this is the only way the saved
+            // video keeps that framing instead of snapping back to 1x.
+            zoomRatio = effectiveZoomRatioForMode(recordingMode, zoomRatioMutable.value),
+        )
+        val controller = dev.astatin3.ma.camera.domain.LiveBitrateController(decision)
+        val engine = Camera2VideoRecordingEngine(
+            context = app,
+            config = config,
+            controller = controller,
+            motionSupplier = { sceneMotionEstimator.lastClassification },
+            onMotionSample = { sample -> onSceneMotionSample(sample) },
+            onError = { e -> onVideoEngineError(e) },
+            onStreaming = { onRecordingStreaming() },
+        )
+        if (!camera2RecordingMutable.value || !state.startPending) return@launch
+        state.engine = engine
+        state.pendingCameraId = plan.cameraId
+        state.previewStreamSize =
+            dev.astatin3.ma.camera.platform.camera2.FrameSize(
+                minOf(plan.tier.width, RECORDING_PREVIEW_MAX_WIDTH),
+                minOf(plan.tier.height, RECORDING_PREVIEW_MAX_HEIGHT),
+            )
+        state.startJob = null
+        startRecordingEngineIfReady()
+    }
     // A pending start whose recording preview never publishes a surface would
     // latch recordingActive forever, leaving the record button dead (presses only
     // cancel the pending start). Abort it back to the live preview instead.
     viewModelScope.launch {
         delay(PENDING_START_TIMEOUT_MS)
-        val state = camera2RecordingState
-        if (state.startPending && !state.startLaunched) {
+        val pending = camera2RecordingState
+        // A stop, or a newer press, superseded this start: its own timeout
+        // (or the stop) owns the current state.
+        if (pending.outputFile !== cacheFile) return@launch
+        if (pending.startPending && !pending.startLaunched) {
             Log.error("Camera2Recorder", "Recording preview published no surface; aborting start")
             stopCamera2Recording()
             com.vayunmathur.library.util.AppMessages.show(
@@ -286,12 +271,46 @@ private const val RECORDING_PREVIEW_MAX_HEIGHT = 1080
 internal fun CameraViewModel.registerRecordingPreviewSurface(surface: android.view.Surface?) {
     camera2RecordingState.previewSurface = surface
     if (surface == null) return
+    startRecordingEngineIfReady()
+}
+
+/** Aborts an armed start that never reached a running engine. */
+private fun CameraViewModel.abortPendingStart() {
+    val state = camera2RecordingState
+    state.engine = null
+    state.startJob = null
+    state.startPending = false
+    state.startLaunched = false
+    state.startInFlight = false
+    state.startCancelled = false
+    state.outputFile?.delete()
+    state.outputFile = null
+    state.previewSurface = null
+    state.previewStreamSize = null
+    state.pendingCameraId = null
+    state.displayName = null
+    state.mode = null
+    state.timestamp = null
+    state.timedCaptureStopJob?.cancel()
+    state.timedCaptureStopJob = null
+    state.timedCaptureSeconds = null
+    camera2RecordingMutable.value = false
+    isCapturingMutable.value = false
+}
+
+/**
+ * Launches the armed recording's engine once its preview surface is
+ * published — and only once, however many surface events arrive. The
+ * engine creates MediaCodec and opens the camera on a background thread;
+ * the ViewModel state is written back on Main when it returns.
+ */
+internal fun CameraViewModel.startRecordingEngineIfReady() {
     val state = camera2RecordingState
     if (
         !dev.astatin3.ma.camera.platform.camera2.RecordingPreviewPolicy.shouldStartEngine(
             startPending = state.startPending,
             alreadyLaunched = state.startLaunched,
-            previewSurfaceAvailable = true,
+            previewSurfaceAvailable = state.previewSurface != null,
         )
     ) {
         return
@@ -299,51 +318,75 @@ internal fun CameraViewModel.registerRecordingPreviewSurface(surface: android.vi
     val engine = state.engine ?: return
     val cacheFile = state.outputFile ?: return
     val cameraId = state.pendingCameraId ?: return
+    val surface = state.previewSurface ?: return
     state.startLaunched = true
     // A short settle lets the previous preview session finish closing
     // before the engine opens the camera device itself.
     viewModelScope.launch {
         delay(RECORDING_SETTLE_MS)
-        if (!camera2RecordingMutable.value) { // stopped during settle
-            state.startLaunched = false
+        // A stop — or a stop and a fresh press — supersedes this start during
+        // the settle. Leave the newer start's state alone and never open a
+        // stale engine.
+        if (
+            state.engine !== engine ||
+            state.outputFile !== cacheFile ||
+            !state.startPending
+        ) {
             return@launch
         }
-        try {
-            engine.start(
-                VideoRecordingRequest(
-                    cacheFile,
-                    cameraId = cameraId,
-                    previewSurface = surface,
-                    audioEnabled = state.pendingAudioEnabled,
-                )
-            ) { outcome ->
-                onCamera2RecordingFinalized(outcome)
+        state.startInFlight = true
+        state.startCancelled = false
+        val started = try {
+            withContext(Dispatchers.IO) {
+                engine.start(
+                    VideoRecordingRequest(
+                        cacheFile,
+                        cameraId = cameraId,
+                        previewSurface = surface,
+                        audioEnabled = state.pendingAudioEnabled,
+                    )
+                ) { outcome ->
+                    postRecordingFinalized(engine, outcome)
+                }
             }
-            state.startPending = false
-            // A timed Motion Photo capture never enters the recording UI: no
-            // red stop button, no paused snapshot, no duration readout. Its
-            // auto-stop is scheduled once the engine streams frames.
-            if (state.timedCaptureSeconds == null) {
-                isRecordingMutable.value = true
-                startRecordingTimer()
-            }
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The scope went away while the engine was opening the camera: it
+            // owns the camera now, so stop it before propagating.
+            state.startInFlight = false
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { engine.stop() }
+            abortPendingStart()
+            throw e
         } catch (e: Exception) {
             Log.error("Camera2Recorder", "Camera2 recording failed to start", e)
-            state.engine = null
-            state.startPending = false
-            state.startLaunched = false
-            state.previewSurface = null
-            state.previewStreamSize = null
-            state.pendingCameraId = null
-            state.timedCaptureStopJob?.cancel()
-            state.timedCaptureStopJob = null
-            state.timedCaptureSeconds = null
-            camera2RecordingMutable.value = false
-            isCapturingMutable.value = false
-            cacheFile.delete()
+            false
+        }
+        state.startInFlight = false
+        if (!started) {
+            abortPendingStart()
             com.vayunmathur.library.util.AppMessages.show(
                 app.getString(dev.astatin3.ma.camera.R.string.camera_recording_failed)
             )
+            return@launch
+        }
+        if (state.startCancelled || !camera2RecordingMutable.value) {
+            // A stop arrived while the camera was opening. The engine owns the
+            // camera now, so stop it here; detaching it from the state first
+            // makes onCamera2RecordingFinalized discard the outcome instead of
+            // saving it as a take.
+            state.startCancelled = false
+            state.engine = null
+            withContext(Dispatchers.IO) { engine.stop() }
+            abortPendingStart()
+            return@launch
+        }
+        state.startPending = false
+        // A timed Motion Photo capture never enters the recording UI: no
+        // red stop button, no paused snapshot, no duration readout. Its
+        // auto-stop is scheduled once the engine streams frames.
+        if (state.timedCaptureSeconds == null) {
+            isRecordingMutable.value = true
+            startRecordingTimer()
         }
     }
 }
@@ -374,45 +417,41 @@ private fun CameraViewModel.onRecordingStreaming() {
  */
 private fun CameraViewModel.onVideoEngineError(e: Exception) {
     Log.error("Camera2Recorder", "Camera2 recording engine error", e)
-    if (camera2RecordingState.engine == null) return
-    stopCamera2Recording()
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        if (camera2RecordingState.engine == null) return@post
+        stopCamera2Recording()
+    }
 }
 
 /** Stops the in-flight Camera2 recording (or cancels a pending start). */
 fun CameraViewModel.stopCamera2Recording() {
-    val engine = camera2RecordingState.engine
-    camera2RecordingState.timedCaptureStopJob?.cancel()
-    camera2RecordingState.timedCaptureStopJob = null
+    val state = camera2RecordingState
+    state.timedCaptureStopJob?.cancel()
+    state.timedCaptureStopJob = null
     stopRecordingTimer()
     isRecordingMutable.value = false
-    if (engine == null) {
-        camera2RecordingState.timedCaptureSeconds = null
-        isCapturingMutable.value = false
-        camera2RecordingMutable.value = false
+    if (state.startInFlight) {
+        // The engine is opening the camera off the main thread. Do not race a
+        // stop into it: the start coroutine owns that window and discards the
+        // take (stops the engine, deletes the file) as soon as start() returns.
+        state.startCancelled = true
         return
     }
-    if (camera2RecordingState.startPending) {
-        // Record pressed and stopped again before the preview surface
-        // arrived / the settle elapsed: the engine never opened the
-        // camera, so there is nothing to drain or finalize — just
-        // cancel the pending start and restore the preview state.
-        camera2RecordingState.startPending = false
-        camera2RecordingState.engine = null
-        camera2RecordingState.outputFile?.delete()
-        camera2RecordingState.outputFile = null
-        camera2RecordingState.previewSurface = null
-        camera2RecordingState.previewStreamSize = null
-        camera2RecordingState.pendingCameraId = null
-        camera2RecordingState.timedCaptureSeconds = null
-        camera2RecordingMutable.value = false
-        isCapturingMutable.value = false
+    state.startJob?.cancel()
+    state.startJob = null
+    val engine = state.engine
+    if (engine == null || state.startPending) {
+        // Record pressed and stopped again before the engine was built, or
+        // before it opened the camera: there is nothing to drain or finalize,
+        // so cancel the pending start and restore the preview state.
+        abortPendingStart()
         return
     }
     // engine.stop() joins its drain threads; run it off the main thread.
     // The outcome callback (save/error + preview restore) fires from there.
     // A timed capture finalizes in its own scope so the clip still lands
     // when the screen is going away (and viewModelScope is cancelled).
-    val scope = if (camera2RecordingState.timedCaptureSeconds != null) {
+    val scope = if (state.timedCaptureSeconds != null) {
         timedCaptureScope
     } else {
         viewModelScope
@@ -422,8 +461,27 @@ fun CameraViewModel.stopCamera2Recording() {
     }
 }
 
+/** Hops the engine's stop outcome to Main before touching recording state. */
+private fun CameraViewModel.postRecordingFinalized(
+    engine: Camera2VideoRecordingEngine,
+    outcome: VideoRecordingOutcome,
+) {
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        onCamera2RecordingFinalized(engine, outcome)
+    }
+}
+
 /** Finalize for the Camera2 engine: save the staged file or surface the error. */
-private fun CameraViewModel.onCamera2RecordingFinalized(outcome: VideoRecordingOutcome) {
+private fun CameraViewModel.onCamera2RecordingFinalized(
+    engine: Camera2VideoRecordingEngine,
+    outcome: VideoRecordingOutcome,
+) {
+    if (camera2RecordingState.engine !== engine) {
+        // A cancelled start already detached this engine; its staged file is
+        // not a take the user asked to keep.
+        outcome.outputFile.delete()
+        return
+    }
     val cacheFile = outcome.outputFile
     val timed = camera2RecordingState.timedCaptureSeconds != null
     val displayName = camera2RecordingState.displayName ?: cacheFile.nameWithoutExtension
@@ -436,6 +494,9 @@ private fun CameraViewModel.onCamera2RecordingFinalized(outcome: VideoRecordingO
     camera2RecordingState.pendingCameraId = null
     camera2RecordingState.startPending = false
     camera2RecordingState.startLaunched = false
+    camera2RecordingState.startJob = null
+    camera2RecordingState.startInFlight = false
+    camera2RecordingState.startCancelled = false
     camera2RecordingState.timedCaptureStopJob?.cancel()
     camera2RecordingState.timedCaptureStopJob = null
     camera2RecordingState.timedCaptureSeconds = null

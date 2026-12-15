@@ -419,7 +419,9 @@ internal class Camera2SloMoPreviewSession(
         core?.release()
         core = null
         failures.close()
-        executor.shutdown()
+        // Disposal runs on the main thread; the queued teardown finishes on
+        // the executor itself, so never join it here.
+        executor.shutdown(timeoutMs = 0)
     }
 
     private companion object {
