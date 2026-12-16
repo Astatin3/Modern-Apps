@@ -2,7 +2,7 @@
 
 Status: fixed
 Area: gallery
-Commit: TBD
+Commit: 6aa6b249ce
 
 ## Symptom
 
@@ -31,6 +31,10 @@ right is older than the current item, and the newest item is the leftmost page.
 - `ViewerScreen.kt` previously used `items.indexOfFirst { it.id == startId }` and
   `pageCount = { items.size }`, so page 0 was the newest item at the pager's left edge.
 - Compose `HorizontalPager` places page 0 at the left edge in LTR and increments to the right.
+- Device run after the fix (OnePlus 5T, Android 15): opening the newest item
+  `VID_20261216_101157_633.mp4` (12/16/26 10:11) and swiping right showed the older
+  `VID_20261216_092900_831.mp4` (12/16/26 09:29); swiping left from the newest stayed on the
+  newest item (no page past the right edge).
 
 ## Fix
 
