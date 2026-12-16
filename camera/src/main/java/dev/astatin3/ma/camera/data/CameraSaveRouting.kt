@@ -12,6 +12,8 @@ import dev.astatin3.ma.camera.platform.CameraViewModel
 import dev.astatin3.ma.camera.platform.EncodedStill
 import dev.astatin3.ma.camera.platform.StillEncoder.encode
 import dev.astatin3.ma.camera.platform.buildAvifExifTiff
+import dev.astatin3.ma.camera.platform.thumbnailFromBitmap
+import dev.astatin3.ma.camera.platform.thumbnailFromJpegBytes
 import java.io.OutputStream
 
 /**
@@ -38,6 +40,7 @@ internal fun CameraViewModel.saveStillBytes(displayName: String, bytes: ByteArra
         if (doc != null) {
             MediaStoreSaver.saveJpegBytesToUri(app.contentResolver, doc, bytes)?.let {
                 scanSafDoc(doc)
+                finishCaptureTile(it, thumbnailFromJpegBytes(bytes))
                 Log.debug("StillSave", "route=$routeName format=$formatName mime=$mimeType")
                 return it
             }
@@ -47,8 +50,15 @@ internal fun CameraViewModel.saveStillBytes(displayName: String, bytes: ByteArra
     return MediaStoreSaver.saveJpegBytes(
         app.contentResolver, MediaStoreSaver.imageValues(displayName, mimeType), bytes
     )?.also {
+        finishCaptureTile(it, thumbnailFromJpegBytes(bytes))
         Log.debug("StillSave", "route=$routeName format=$formatName mime=$mimeType")
     }
+}
+
+/** Publishes a capture's tile bitmap (when decodable) and marks [uri] served. */
+private fun CameraViewModel.finishCaptureTile(uri: Uri, bitmap: Bitmap?) {
+    publishCaptureThumbnail(bitmap)
+    if (bitmap != null) markLastCaptureTilePublished(uri)
 }
 
 /** A saved processed still: where it landed and the container actually used. */
@@ -125,6 +135,7 @@ internal fun CameraViewModel.saveStillBitmap(displayName: String, bitmap: Bitmap
         if (doc != null) {
             MediaStoreSaver.saveBitmapToUri(app.contentResolver, doc, bitmap)?.let {
                 scanSafDoc(doc)
+                finishCaptureTile(it, thumbnailFromBitmap(bitmap))
                 return it
             }
             Log.status("CameraViewModel", "SAF bitmap save failed for $displayName; using MediaStore")
@@ -132,7 +143,9 @@ internal fun CameraViewModel.saveStillBitmap(displayName: String, bitmap: Bitmap
     }
     return MediaStoreSaver.saveBitmap(
         app.contentResolver, MediaStoreSaver.imageValues(displayName), bitmap
-    )
+    )?.also {
+        finishCaptureTile(it, thumbnailFromBitmap(bitmap))
+    }
 }
 
 /** Copies a staged video [file] to the current target. Invoke from Dispatchers.IO. */
@@ -141,17 +154,28 @@ internal fun CameraViewModel.saveVideoStaged(
     file: java.io.File,
     motionPhoto: Boolean = false,
 ): Uri? {
+    // A Motion Photo's key-frame scan decodes the clip several times; publish a
+    // cheap first-frame tile first so the last-capture tile lands right after
+    // the take instead of waiting for the scan and the MediaStore copy.
+    val quickBmp = if (motionPhoto) {
+        VideoPosterEmbedder.quickPoster(file)?.let(::thumbnailFromJpegBytes)
+    } else {
+        null
+    }
+    publishCaptureThumbnail(quickBmp)
     // The muxer has finalized and the file is still a private cache file: add
     // the poster here so the MediaStore (or SAF) copy is born with a thumbnail.
     // A Motion Photo take is tagged in that box, so the gallery can show the
     // clip as a photo instead of a video.
-    VideoPosterEmbedder.embed(file, motionPhoto = motionPhoto)
+    val posterJpeg = VideoPosterEmbedder.embed(file, motionPhoto = motionPhoto)
+    val posterBmp = posterJpeg?.let(::thumbnailFromJpegBytes)
     val target = saveTargetMutable.value
     if (target is SaveTarget.SafTree) {
         val doc = SafDocuments.createVideoDoc(app.contentResolver, target.treeUri, "$displayName.mp4")
         if (doc != null) {
             MediaStoreSaver.saveVideoFileToUri(app.contentResolver, doc, file)?.let {
                 scanSafDoc(doc)
+                finishCaptureTile(it, posterBmp, hadTile = quickBmp != null)
                 return it
             }
             Log.status("CameraViewModel", "SAF video save failed for $displayName; using MediaStore")
@@ -159,7 +183,15 @@ internal fun CameraViewModel.saveVideoStaged(
     }
     return MediaStoreSaver.saveVideoFile(
         app.contentResolver, MediaStoreSaver.videoValues(displayName), file
-    )
+    )?.also {
+        finishCaptureTile(it, posterBmp, hadTile = quickBmp != null)
+    }
+}
+
+/** Publishes the final video poster (when decodable) and marks [uri] served. */
+private fun CameraViewModel.finishCaptureTile(uri: Uri, poster: Bitmap?, hadTile: Boolean) {
+    publishCaptureThumbnail(poster)
+    if (poster != null || hadTile) markLastCaptureTilePublished(uri)
 }
 
 /**

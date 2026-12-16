@@ -55,8 +55,7 @@ object MotionPhotoProbe {
         withContext(Dispatchers.IO) {
             runCatching {
                 val resolver = context.contentResolver
-                // The viewer opens items through the generic file collection
-                // (content://media/external/file/<id>). setRequireOriginal only
+                // setRequireOriginal only
                 // rewrites the URI to ?requireOriginal=1 and the *open* then
                 // throws UnsupportedOperationException without
                 // ACCESS_MEDIA_LOCATION, so pick whichever form actually opens:

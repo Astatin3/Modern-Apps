@@ -321,6 +321,21 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     internal val _galleryThumbnail = MutableStateFlow<Bitmap?>(null)
     val galleryThumbnail = _galleryThumbnail.asStateFlow()
 
+    /**
+     * A save path already published the tile bitmap for this capture URI
+     * (`markLastCaptureTilePublished`); the URI collector skips the platform
+     * thumbnail load for it.
+     */
+    @Volatile
+    internal var publishedThumbnailUri: Uri? = null
+
+    /**
+     * Bumped whenever a save path publishes a tile bitmap. A collector load
+     * that started before the bump discards its (possibly older or failed)
+     * result instead of overwriting the published tile.
+     */
+    internal val thumbnailGeneration = java.util.concurrent.atomic.AtomicLong()
+
     internal val gridEnabledMutable = MutableStateFlow(false)
     val gridEnabled = gridEnabledMutable.asStateFlow()
 

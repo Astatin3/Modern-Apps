@@ -2,6 +2,7 @@ package dev.astatin3.ma.camera.data
 
 import android.content.Context
 import android.location.LocationManager
+import android.graphics.Bitmap
 import android.net.Uri
 import com.vayunmathur.library.log.Log
 import androidx.core.net.toUri
@@ -302,6 +303,28 @@ fun CameraViewModel.setShadows(value: Float) {
 internal fun CameraViewModel.setLastCaptureUri(uri: Uri?) {
     lastCaptureUriMutable.value = uri
     viewModelScope.launch { ds.setString("camera_last_capture", uri?.toString() ?: "") }
+}
+
+/**
+ * Shows [bitmap] on the last-capture tile and invalidates any tile load still
+ * in flight (its result is older than this capture).
+ *
+ * The tile otherwise loads through the platform thumbnail API, which takes
+ * seconds for a freshly saved video/motion-photo row; a save path that already
+ * holds a decodable frame publishes it here.
+ */
+internal fun CameraViewModel.publishCaptureThumbnail(bitmap: Bitmap?) {
+    if (bitmap == null) return
+    thumbnailGeneration.incrementAndGet()
+    _galleryThumbnail.value = bitmap
+}
+
+/**
+ * Marks [uri] as a capture whose tile was already published: the URI collector
+ * then skips the platform thumbnail round trip for it.
+ */
+internal fun CameraViewModel.markLastCaptureTilePublished(uri: Uri) {
+    publishedThumbnailUri = uri
 }
 
 @android.annotation.SuppressLint("MissingPermission")

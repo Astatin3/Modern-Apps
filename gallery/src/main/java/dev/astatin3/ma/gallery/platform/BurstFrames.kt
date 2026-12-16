@@ -63,6 +63,7 @@ object BurstFrames {
             arrayOf(
                 MediaStore.MediaColumns._ID,
                 MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.MEDIA_TYPE,
             )
         val byIndex = HashMap<Int, Uri>()
         context.contentResolver
@@ -75,10 +76,12 @@ object BurstFrames {
             )?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val typeColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
                 while (cursor.moveToNext()) {
                     val index = cursor.getString(nameColumn)?.let(::burstFrameIndex)
                     if (index != null && index in 0 until count) {
-                        byIndex[index] = ContentUris.withAppendedId(collection, cursor.getLong(idColumn))
+                        val typed = ItemUris.collectionForMediaType(cursor.getInt(typeColumn))
+                        byIndex[index] = ContentUris.withAppendedId(typed, cursor.getLong(idColumn))
                     }
                 }
             }

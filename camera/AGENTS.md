@@ -125,7 +125,7 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/platform/CameraViewModel.kt
 - dev/astatin3/ma/camera/platform/CameraViewModelActions.kt
 - dev/astatin3/ma/camera/platform/CameraViewModelTypes.kt
-- dev/astatin3/ma/camera/platform/CameraStartup.kt
+- dev/astatin3/ma/camera/platform/CameraStartup.kt — startup probes plus the last-capture thumbnail loader: `loadLastCaptureThumbnail` tries the platform thumbnail, then a sampled stream decode (never `readBytes()`), and falls back to the newest DCIM MediaStore image/video when the persisted URI no longer resolves (a deleted last capture updates `lastCaptureUri` to the fallback)
 - dev/astatin3/ma/camera/platform/CameraSessions.kt
 - dev/astatin3/ma/camera/platform/CaptureOrientation.kt — pushes the physical display rotation to live sessions
 - dev/astatin3/ma/camera/platform/CameraSingleCapture.kt
@@ -169,7 +169,7 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/data/MediaStoreSaver.kt
 - dev/astatin3/ma/camera/data/CameraSettings.kt
 - dev/astatin3/ma/camera/data/CameraSaveLocation.kt
-- dev/astatin3/ma/camera/data/CameraSaveRouting.kt — `saveVideoStaged` embeds the recording's poster box (`VideoPosterEmbedder`) into the staged cache file before the MediaStore/SAF copy; a motion take passes `motionPhoto = true`, which sets the poster box's motion flag so the gallery reads the clip as a photo
+- dev/astatin3/ma/camera/data/CameraSaveRouting.kt — `saveVideoStaged` embeds the recording's poster box (`VideoPosterEmbedder`) into the staged cache file before the MediaStore/SAF copy; a motion take passes `motionPhoto = true`, which sets the poster box's motion flag so the gallery reads the clip as a photo. Every save path publishes its capture's tile bitmap (`publishCaptureThumbnail`: sampled decode of the saved JPEG bytes, a downscale of the processed bitmap, and for video the poster; a Motion Photo first publishes a cheap first-sync-frame decode via `VideoPosterEmbedder.quickPoster`, then the sharpest-frame poster, because the key-frame scan decodes the clip several times) and marks the saved URI (`markLastCaptureTilePublished`) so the last-capture tile lands right after the take instead of waiting on the platform thumbnail API
 - dev/astatin3/ma/camera/data/VideoPosterEmbedder.kt — extracts the poster frame, bakes container rotation, caps it at 48 KiB, and appends it via `VideoPosterTag`; a motion take's poster is its **sharpest frame** (eight evenly spaced frames scored with `library.media.SharpnessScore`, decoded at 320 px) and that frame's time goes into the box's generation-2 key-frame field, so the gallery shows and edits the key frame without scanning the clip again — ordinary videos keep the first sync frame and no key-frame time
 
 ## Verify (this module only)

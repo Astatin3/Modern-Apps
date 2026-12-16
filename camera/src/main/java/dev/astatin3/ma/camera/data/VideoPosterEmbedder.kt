@@ -41,12 +41,17 @@ internal object VideoPosterEmbedder {
     private const val SCORE_MAX_EDGE = 320
     private const val NO_FRAME_MS = 0L
 
-    /** Embeds a poster into [file]; a file that already carries one is left alone. */
-    fun embed(file: File, motionPhoto: Boolean = false): Boolean {
-        if (!file.isFile) return false
-        if (VideoPosterTag.read(file) != null) return true
+    /**
+     * Embeds a poster into [file]; a file that already carries one is left
+     * alone. Returns the poster's JPEG bytes (the new or the existing one),
+     * or null when no poster could be embedded — the caller uses them for the
+     * last-capture tile without decoding the clip again.
+     */
+    fun embed(file: File, motionPhoto: Boolean = false): ByteArray? {
+        if (!file.isFile) return null
+        VideoPosterTag.read(file)?.let { return it.jpeg }
         return runCatching {
-            val poster = extractPoster(file, motionPhoto = motionPhoto) ?: return@runCatching false
+            val poster = extractPoster(file, motionPhoto = motionPhoto) ?: return@runCatching null
             val appended = VideoPosterTag.append(
                 file,
                 poster.jpeg,
@@ -60,14 +65,27 @@ internal object VideoPosterEmbedder {
                     "Embedded ${poster.jpeg.size}-byte poster in ${file.name} " +
                         "keyFrameMs=${poster.keyFrameMs}",
                 )
+                poster.jpeg
             } else {
                 Log.status(TAG, "Poster append refused for ${file.name}")
+                null
             }
-            appended
         }.getOrElse { e ->
             Log.status(TAG, "Poster embed failed for ${file.name}", e)
-            false
+            null
         }
+    }
+
+    /**
+     * The existing poster JPEG when [file] already carries one, else one cheap
+     * first-sync-frame decode at poster size (no sharpness scan) for the
+     * last-capture tile — the tile lands while [embed] still scans a Motion
+     * Photo's frames. Null when the clip cannot be read.
+     */
+    fun quickPoster(file: File): ByteArray? {
+        if (!file.isFile) return null
+        VideoPosterTag.read(file)?.let { return it.jpeg }
+        return runCatching { extractPoster(file, motionPhoto = false)?.jpeg }.getOrNull()
     }
 
     private fun extractPoster(

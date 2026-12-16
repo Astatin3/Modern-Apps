@@ -3,6 +3,7 @@ package dev.astatin3.ma.camera.platform
 import androidx.lifecycle.viewModelScope
 import com.vayunmathur.library.log.Log
 import dev.astatin3.ma.camera.data.loadSettings
+import dev.astatin3.ma.camera.data.setLastCaptureUri
 import dev.astatin3.ma.camera.domain.LensFacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -38,7 +39,21 @@ internal fun CameraViewModel.runStartupSequence() {
     loadSettings()
     panoramaEngine.onSweepComplete = { finishPanoramaSweep() }
     viewModelScope.launch {
-        lastCaptureUriMutable.collect { uri -> _galleryThumbnail.value = loadThumbnail(uri) }
+        lastCaptureUriMutable.collect { uri ->
+            // A save path that already published this capture's bitmap wins: skip
+            // the platform thumbnail round trip that delays the tile.
+            if (uri != null && uri == publishedThumbnailUri) return@collect
+            val generation = thumbnailGeneration.get()
+            val loaded = loadLastCaptureThumbnail(uri)
+            // The load can take seconds; apply it only if nothing superseded it
+            // meanwhile (a save published a tile, or a newer capture was saved).
+            if (generation != thumbnailGeneration.get()) return@collect
+            if (uri != lastCaptureUriMutable.value) return@collect
+            _galleryThumbnail.value = loaded?.bitmap
+            // A vanished last capture resolves to the newest gallery item; point
+            // the tile's click target (and persisted value) at what it shows.
+            if (loaded != null && loaded.uri != uri) setLastCaptureUri(loaded.uri)
+        }
     }
     // Background enrichment AFTER first frame: CameraManager lens
     // enumeration (per-lens Characteristics reads) refines the seeded
