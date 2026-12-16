@@ -66,7 +66,10 @@ internal fun CameraViewModel.onNightBurstDone(frames: List<Bitmap>) {
     }
     viewModelScope.launch {
         showNightMerging()
-        val uri = withContext(Dispatchers.Default) {
+        // `mergeNightFrames` switches to Default for the native merge itself;
+        // the encode and the MediaStore insert inside it are blocking IO and
+        // must not occupy the CPU pool the preview and analysis share.
+        val uri = withContext(Dispatchers.IO) {
             mergeNightFrames(frames)
         }
         if (uri != null) {

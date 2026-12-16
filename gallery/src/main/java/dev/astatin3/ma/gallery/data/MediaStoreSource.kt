@@ -5,6 +5,7 @@ import android.content.ContentUris
 import android.database.Cursor
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.LruCache
 import dev.astatin3.ma.gallery.domain.BURST_FRAME
 import dev.astatin3.ma.gallery.domain.GalleryItem
 import dev.astatin3.ma.gallery.domain.Kind
@@ -34,6 +35,7 @@ object MediaStoreSource {
     ): List<GalleryItem> =
         withContext(Dispatchers.IO) {
             val roots = (ROOTS + extraRoots).map { it.trim('/') }.filter { it.isNotEmpty() }
+            if (roots.isEmpty()) return@withContext emptyList()
             val rows = queryRows(context, roots)
             foldBursts(rows)
         }
@@ -53,22 +55,36 @@ object MediaStoreSource {
                 MediaStore.Files.FileColumns.MEDIA_TYPE,
                 MediaStore.Video.VideoColumns.DURATION,
             )
-        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?)"
+        // Root pruning belongs in SQL: the provider stores thousands of rows
+        // (screenshots, downloads, chat images) that the row filter drops, and
+        // materialising them costs a cursor window each. `underAnyRoot` still
+        // gates every row, so the two agree on case and prefix semantics.
+        val selection = StringBuilder("${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?) AND (")
+        roots.forEachIndexed { index, root ->
+            if (index > 0) selection.append(" OR ")
+            selection.append("${MediaStore.MediaColumns.RELATIVE_PATH} = ?")
+            selection.append(" OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'")
+        }
+        selection.append(")")
         val args =
-            arrayOf(
-                MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
-                    .toString(),
-                MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
-                    .toString(),
-            )
+            buildList {
+                add(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString())
+                add(MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString())
+                for (root in roots) {
+                    add("$root/")
+                    add("${escapeLike(root)}/%")
+                }
+            }.toTypedArray()
         val items = mutableListOf<GalleryItem>()
         context
             .query(
                 MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
                 projection,
-                selection,
+                selection.toString(),
                 args,
-                "${MediaStore.MediaColumns.DATE_TAKEN} DESC",
+                // `foldBursts` sorts the final list, so the provider must not
+                // build a second ordering of every row.
+                null,
             )?.use { cursor ->
                 val columns =
                     Columns(
@@ -101,20 +117,20 @@ object MediaStoreSource {
         val id = cursor.getLong(columns.id).toString()
         // A motion take is a plain MP4 tagged by the camera; the row alone
         // cannot tell it from a video, so read the tag. The same box carries
-        // the key frame the camera picked at capture.
-        val poster =
+        // the key frame the camera picked at capture. This tail read is the
+        // only file IO in the row scan, so its answer is cached per revision
+        // and a rescan of an unchanged library opens no files at all.
+        val tag =
             if (video) {
-                MotionClipTag.poster(
-                    context,
-                    ContentUris.withAppendedId(
-                        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-                        id.toLong(),
-                    ),
+                motionTag(
+                    context = context,
+                    id = id,
+                    revision = "${cursor.getLong(columns.size)}@${cursor.getLong(columns.modified)}",
                 )
             } else {
                 null
             }
-        val motion = poster?.motionPhoto == true
+        val motion = tag?.motionPhoto == true
         val dateTakenMs =
             cursor.getLong(columns.taken).takeIf { it > 0 }
                 ?: (cursor.getLong(columns.modified) * MILLIS_PER_SECOND)
@@ -134,9 +150,33 @@ object MediaStoreSource {
             durationMs = cursor.getLong(columns.duration).takeIf { video && !motion && it > 0 },
             coverMs = null,
             frameCount = null,
-            keyFrameMs = poster?.keyFrameMs,
+            keyFrameMs = tag?.keyFrameMs,
         )
     }
+
+    /** The camera tag of a video row, resolved once per (file size, modified). */
+    private fun motionTag(
+        context: ContentResolver,
+        id: String,
+        revision: String,
+    ): MotionTag {
+        val key = "$id@$revision"
+        motionTagCache.get(key)?.let { return it }
+        val poster =
+            MotionClipTag.poster(
+                context,
+                ContentUris.withAppendedId(
+                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                    id.toLong(),
+                ),
+            )
+        return MotionTag(poster?.motionPhoto == true, poster?.keyFrameMs).also {
+            motionTagCache.put(key, it)
+        }
+    }
+
+    private fun escapeLike(value: String): String =
+        value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     private fun underAnyRoot(
         folderPath: String,
@@ -180,4 +220,15 @@ object MediaStoreSource {
     )
 
     private const val MILLIS_PER_SECOND = 1000L
+
+    /** Tag answers are two fields, so the cap is generous and cheap. */
+    private const val MOTION_TAG_CACHE_ENTRIES = 4096
+
+    private val motionTagCache =
+        object : LruCache<String, MotionTag>(MOTION_TAG_CACHE_ENTRIES) {}
+
+    private data class MotionTag(
+        val motionPhoto: Boolean,
+        val keyFrameMs: Long?,
+    )
 }

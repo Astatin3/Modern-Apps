@@ -118,7 +118,6 @@ internal fun CameraPreviewSurface(
             lensFacing = state.selectedLens?.facing,
             zoomRatio = state.zoomRatio,
             torchOn = state.torchEnabled,
-            exposureCompEv = state.exposureComp,
             flashSetting = when (state.flashMode) {
                 dev.astatin3.ma.camera.platform.FlashMode.ON ->
                     dev.astatin3.ma.camera.domain.FlashSetting.ON

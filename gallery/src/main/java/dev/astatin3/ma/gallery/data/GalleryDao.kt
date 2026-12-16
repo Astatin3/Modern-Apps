@@ -38,6 +38,10 @@ interface GalleryDao {
     @Upsert
     suspend fun upsertEntry(entry: UserFolderEntryEntity)
 
+    /** One transaction for a whole selection, so it is one invalidation. */
+    @Upsert
+    suspend fun upsertEntries(entries: List<UserFolderEntryEntity>)
+
     @Query("DELETE FROM UserFolderEntryEntity WHERE folderId = :folderId AND documentId = :documentId")
     suspend fun deleteEntry(
         folderId: String,

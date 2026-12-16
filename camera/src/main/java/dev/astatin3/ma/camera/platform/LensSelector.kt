@@ -172,6 +172,8 @@ private data class RawLens(
     val physicalCameraIds: Set<String>,
 )
 
+private val lensEnumerationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
 /**
  * Fills [availableLensesMutable][dev.astatin3.ma.camera.platform.CameraViewModel] once per
  * process and anchors the default selection (same-facing wide/front). No-op once
@@ -179,6 +181,20 @@ private data class RawLens(
  */
 fun CameraViewModel.ensureLensesEnumerated() {
     if (availableLensesMutable.value.isNotEmpty()) return
+    // Two startup paths (the enrichment launch and the slo-mo probe) both call
+    // this before either has published, and the HAL reads behind it are the
+    // expensive part of a cold start. First caller wins; a failure clears the
+    // flag so a later call retries.
+    if (!lensEnumerationInFlight.compareAndSet(false, true)) return
+    try {
+        enumerateAndSeedLenses()
+    } finally {
+        lensEnumerationInFlight.set(false)
+    }
+}
+
+/** One enumeration pass: reads the HAL, publishes the list, reconciles the seed. */
+private fun CameraViewModel.enumerateAndSeedLenses() {
     val manager = app.getSystemService(CameraManager::class.java) ?: return
     val all = try {
         enumerateLenses(manager)

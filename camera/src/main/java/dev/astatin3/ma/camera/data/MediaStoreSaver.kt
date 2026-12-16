@@ -16,6 +16,8 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 
 /** Centralizes the DCIM/Camera MediaStore writes shared by photo, video and panorama capture. */
 object MediaStoreSaver {
@@ -28,6 +30,9 @@ object MediaStoreSaver {
     // (burst adds its own suffix, singles don't), producing confusing duplicates.
     /** Nanos per milli; millisecond suffix keeps same-second singles unique. */
     private const val NANOS_PER_MILLI = 1_000_000
+
+    /** Stream-copy buffer for providers that refuse a writable descriptor. */
+    private const val COPY_BUFFER_SIZE = 1 shl 20
 
     fun timestamp(): String {
         val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
@@ -155,45 +160,51 @@ object MediaStoreSaver {
 
     /** Copy a staged [file] into a caller-supplied [dest] (e.g. SAF video doc). */
     fun saveVideoFileToUri(resolver: ContentResolver, dest: Uri, file: File): Uri? {
-        val ok = try {
-            resolver.openOutputStream(dest)?.use { os ->
-                file.inputStream().use { input -> input.copyTo(os) }
-                true
-            } ?: false
-        } catch (e: java.io.FileNotFoundException) {
-            Log.status("MediaStoreSaver", "saveVideoFileToUri failed for $dest", e)
-            false
-        } catch (e: java.io.IOException) {
-            Log.status("MediaStoreSaver", "saveVideoFileToUri failed for $dest", e)
-            false
-        } catch (e: SecurityException) {
-            Log.status("MediaStoreSaver", "saveVideoFileToUri failed for $dest", e)
-            false
-        }
+        val ok = copyFileInto(resolver, dest, file)
+        if (!ok) Log.status("MediaStoreSaver", "saveVideoFileToUri failed for $dest")
         return if (ok) dest else null
     }
 
     fun saveVideoFile(resolver: ContentResolver, values: ContentValues, file: File): Uri? {
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
-        val ok = try {
-            resolver.openOutputStream(uri)?.use { os ->
-                file.inputStream().use { input -> input.copyTo(os) }
-                true
-            } ?: false
-        } catch (e: java.io.FileNotFoundException) {
-            Log.status("MediaStoreSaver", "saveVideoFile write failed for $uri", e)
-            false
-        } catch (e: java.io.IOException) {
-            Log.status("MediaStoreSaver", "saveVideoFile write failed for $uri", e)
-            false
-        } catch (e: SecurityException) {
-            Log.status("MediaStoreSaver", "saveVideoFile write failed for $uri", e)
-            false
-        }
-        if (!ok) {
+        if (!copyFileInto(resolver, uri, file)) {
+            Log.status("MediaStoreSaver", "saveVideoFile write failed for $uri")
             try { resolver.delete(uri, null, null) } catch (_: Exception) {}
             return null
         }
         return uri
+    }
+
+    /**
+     * Moves a staged recording into [dest] as cheaply as the provider allows.
+     * A media document is a real file descriptor, so the copy runs in the
+     * kernel; the stream fallback uses a megabyte buffer so a long take is not
+     * ~100k read/write JNI pairs (Kotlin's `copyTo` default is 8 KiB).
+     */
+    private fun copyFileInto(resolver: ContentResolver, dest: Uri, file: File): Boolean {
+        runCatching {
+            resolver.openFileDescriptor(dest, "w")?.use { descriptor ->
+                FileOutputStream(descriptor.fileDescriptor).use { out ->
+                    FileInputStream(file).use { input ->
+                        val length = file.length()
+                        var position = 0L
+                        while (position < length) {
+                            val moved =
+                                input.channel.transferTo(position, length - position, out.channel)
+                            if (moved <= 0L) break
+                            position += moved
+                        }
+                        if (position == length) return true
+                    }
+                }
+            }
+        }
+        runCatching {
+            resolver.openOutputStream(dest)?.use { out ->
+                FileInputStream(file).use { input -> input.copyTo(out, COPY_BUFFER_SIZE) }
+                return true
+            }
+        }
+        return false
     }
 }

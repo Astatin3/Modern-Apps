@@ -285,6 +285,10 @@ class Camera2Session internal constructor(
         // Mutate on the executor: copying the (executor-owned) state on the
         // caller thread would race with other queued control updates.
         executor.execute {
+            // A pinch emits a value per pointer move and the bind-restore
+            // pushes the same value again; rebuilding and re-issuing the
+            // repeating request for an unchanged ratio is pure binder traffic.
+            if (controls.zoomRatio == ratio) return@execute
             controls = controls.copy(zoomRatio = ratio)
             issueRepeatingRequest()
         }
@@ -293,6 +297,7 @@ class Camera2Session internal constructor(
     /** Applies torch on/off, keeping other controls. */
     fun setTorch(on: Boolean) {
         executor.execute {
+            if (controls.torchOn == on) return@execute
             controls = controls.copy(torchOn = on)
             issueRepeatingRequest()
         }
@@ -327,6 +332,7 @@ class Camera2Session internal constructor(
 
     fun setExposureCompEv(ev: Float) {
         executor.execute {
+            if (controls.exposureCompEv == ev) return@execute
             controls = controls.copy(exposureCompEv = ev)
             issueRepeatingRequest()
         }
@@ -373,6 +379,7 @@ class Camera2Session internal constructor(
     /** Applies the user's still-flash setting, keeping other controls. */
     fun setFlashSetting(setting: dev.astatin3.ma.camera.domain.FlashSetting) {
         executor.execute {
+            if (controls.flashSetting == setting) return@execute
             controls = controls.copy(flashSetting = setting)
             issueRepeatingRequest()
         }

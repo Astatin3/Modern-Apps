@@ -55,7 +55,6 @@ internal fun Camera2Preview(
     lensFacing: LensFacing?,
     zoomRatio: Float,
     torchOn: Boolean,
-    exposureCompEv: Float,
     flashSetting: dev.astatin3.ma.camera.domain.FlashSetting =
         dev.astatin3.ma.camera.domain.FlashSetting.OFF,
     onSessionChanged: (Camera2Session?) -> Unit = {},
@@ -131,11 +130,15 @@ internal fun Camera2Preview(
             sessionHolder.discardSession()
         }
     }
+    // Bind-time restore, then live updates: the zoom/torch/flash pushes are
+    // idempotent (the session drops an unchanged value), so this is the
+    // restore path and the view model's own re-apply is the backstop. The
+    // exposure value is deliberately NOT pushed from here: it is the
+    // normalised slider position, and `applyExposureCompensation` owns the
+    // normalised -> EV mapping — a second push of the raw position raced it
+    // and could leave the session at a fraction of the requested EV.
     LaunchedEffect(session, zoomRatio) { session?.setZoomRatio(zoomRatio) }
     LaunchedEffect(session, torchOn) { session?.setTorch(torchOn) }
-    LaunchedEffect(session, exposureCompEv) {
-        session?.setExposureCompEv(exposureCompEv)
-    }
     LaunchedEffect(session, flashSetting) {
         session?.setFlashSetting(flashSetting)
     }

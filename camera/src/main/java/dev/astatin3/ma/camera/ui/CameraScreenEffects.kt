@@ -234,9 +234,12 @@ internal fun CameraScreenEffects(
                     Log.dev("BokehDebug", "mask stored ${mask.width}x${mask.height}")
                 }
             }.also { bokeh ->
-                // Converted bitmaps off the Camera2 analysis stream,
-                // rotated by the frame's metadata (BokehAnalyzer.onFrame).
+                // Converted bitmaps off the Camera2 analysis stream, rotated by
+                // the frame's metadata (BokehAnalyzer.onFrame). The cadence
+                // check runs before the conversion: the segmenter keeps one
+                // frame per 66 ms, so converting every frame only made garbage.
                 viewModel.setAnalysisSink { frame ->
+                    if (!bokeh.wantsFrame()) return@setAnalysisSink
                     frame.toBitmapFromPlanes()?.let { bmp ->
                         bokeh.onFrame(bmp, frame.rotationDegrees)
                     }

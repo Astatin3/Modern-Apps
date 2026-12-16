@@ -146,8 +146,11 @@ object SafDocuments {
             if (it.size == 2) it[0] to it[1] else return null
         }
         if (volume != "primary") return null
-        val clean = path.trim('/').replace(Regex("[^A-Za-z0-9 _./-]"), "_")
+        val clean = path.trim('/').replace(NON_SAFE_PATH, "_")
         if (clean.isEmpty() || clean.contains("..")) return null
         return Environment.getExternalStorageDirectory().absolutePath + "/" + clean
     }
 }
+
+/** Characters a published path may keep; everything else is folded to '_'. */
+private val NON_SAFE_PATH = Regex("[^A-Za-z0-9 _./-]")

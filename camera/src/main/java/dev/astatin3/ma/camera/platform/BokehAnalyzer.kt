@@ -46,6 +46,17 @@ class BokehAnalyzer(
     }
 
     /**
+     * True when [onFrame] would actually segment this frame. The camera2 sink
+     * asks before it converts: a full 1280x960 ARGB conversion is ~10 MB of
+     * garbage, and at 66 ms cadence two of every three frames were converted
+     * only to be recycled unread.
+     */
+    fun wantsFrame(): Boolean =
+        !closed &&
+            segmenter != null &&
+            SystemClock.elapsedRealtime() - lastSegmentMs >= MIN_SEGMENT_INTERVAL_MS
+
+    /**
      * Camera2 analysis entry: [bitmap] is the sensor-oriented conversion
      * of an `AnalysisFrame` (`toBitmapFromPlanes`), [rotationDegrees]
      * its display rotation — the same inputs the CameraX path read from

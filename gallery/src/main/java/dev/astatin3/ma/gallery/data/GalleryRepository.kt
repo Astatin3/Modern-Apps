@@ -72,9 +72,14 @@ class GalleryRepository private constructor(
         ids: List<String>,
     ) {
         val now = System.currentTimeMillis()
-        for (id in ids.distinct()) {
-            db.galleryDao().upsertEntry(UserFolderEntryEntity(folderId, id, now))
-        }
+        // One batched upsert (and therefore one Room invalidation) for the
+        // whole selection: a per-id loop re-emits `userFolderEntries` once per
+        // photo, and every emission rescans the library.
+        db.galleryDao().upsertEntries(
+            ids
+                .distinct()
+                .map { UserFolderEntryEntity(folderId, it, now) },
+        )
     }
 
     /** Removes one membership from [folderId]. */
