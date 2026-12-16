@@ -19,7 +19,7 @@ _Install: ./install gallery (dev by default)._
 - Full-screen pager viewer with zoom and iOS-style chrome (info, share, favorite, delete); motion photos show their still with a LIVE pill and never play in the viewer — a clip-file motion photo paints its own key frame instead of a still
 - Frame scrubber bottom sheet for bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
 - Lossless video editor for videos (viewer overflow → Edit): quarter-turn rotation and a trim range, saved as a new MP4 in `DCIM/Gallery edits/`; neither tool re-encodes
-- Motion key-frame sheet is one timeline slider over the clip: the frame at the slider's position previews above it and becomes the edit's still when the drag ends (or the sheet is closed). The camera already picked the clip's sharpest frame at capture, so the editor opens on it (`GalleryItem.keyFrameMs`, carried in the poster box) and no frame scoring happens in the gallery
+- Motion key-frame sheet is one timeline slider over the clip: the frame at the slider's position previews above it and becomes the edit's still when the drag ends (or the sheet is closed). A frame decode costs a few hundred milliseconds, so the sheet prefetches an eight-frame sample strip when it opens and a drag repaints from it (a cache read); the exact frame at the thumb replaces the sample once the thumb rests, and a clip short enough for the strip to be denser than one video frame needs no extra decode. The camera already picked the clip's sharpest frame at capture, so the editor opens on it (`GalleryItem.keyFrameMs`, carried in the poster box) and no frame scoring happens in the gallery
 - Non-destructive editor on every still and motion photo (viewer overflow → Edit): free-aspect crop, rotate, horizontal flip and brightness/contrast/saturation, saved as a new JPEG in `DCIM/Gallery edits/`; motion photos — classic XMP stills and clip-file takes alike — can pick a key frame from the clip in the editor, and saving always writes a regular photo
 - Open-with handling for images and videos: `ACTION_VIEW` intents open the requested item in the viewer as the stack root, so Back returns to the calling app
 - Sidecar metadata follows the `mgal` v1 layout in [FORMAT.md](FORMAT.md); writes happen only where the app has write access to the folder
@@ -76,10 +76,10 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/platform/VideoRemuxer.kt — rotate (muxer orientation hint) and trim (keyframe-aligned sample copy) without re-encoding
 - dev/astatin3/ma/gallery/data/VideoEditExporter.kt — publishes a remuxed video to `DCIM/Gallery edits/` through a pending MediaStore video row
 - dev/astatin3/ma/gallery/ui/VideoEditorScreen.kt — rotate/trim editor for `Kind.VIDEO` (`Route.VideoEditor`)
-- dev/astatin3/ma/gallery/platform/MotionClipTag.kt — reads a video's trailing poster box once for both the camera's motion flag and the key frame it picked at capture, and describes the clip for the editor's key-frame picker
+- dev/astatin3/ma/gallery/platform/MotionClipTag.kt — reads a video's trailing poster box once for both the camera's motion flag and the key frame it picked at capture, describes the clip for the editor's key-frame picker, and decodes the poster JPEG for the editor's first paint
 - dev/astatin3/ma/gallery/platform/VideoClipPlayer.kt — video page player: poster-over surface, tap play/pause, live-scrubbing seek bar, auto-hiding controls
 - dev/astatin3/ma/gallery/platform/BurstFrames.kt — ordered frame URIs for MediaStore and SAF bursts
-- dev/astatin3/ma/gallery/platform/FrameExtract.kt — off-main duration/frame/thumbnail reads, including the key-frame slider's scaled preview frame
+- dev/astatin3/ma/gallery/platform/FrameExtract.kt — off-main duration/frame/thumbnail reads; keeps one retriever per clip and a preview-frame cache so a repeated position costs no decode, and prefetches the key-frame sheet's sample strip in parallel
 - dev/astatin3/ma/gallery/platform/PhotoEditor.kt — rotate/flip → crop → colour-matrix edit of a decoded bitmap on `Dispatchers.Default`
 - dev/astatin3/ma/gallery/platform/ItemUris.kt — item id → content URI + MIME type
 - dev/astatin3/ma/gallery/platform/ItemDeleter.kt — MediaStore delete-request URIs vs direct SAF document deletion
@@ -108,7 +108,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/ui/ViewerChrome.kt — overlay back/date/overflow and share/favorite/info/delete bars
 - dev/astatin3/ma/gallery/ui/EditorScreen.kt — editor screen: downscaled live preview, key-frame pick, full-res JPEG save, control bar wiring
 - dev/astatin3/ma/gallery/ui/EditorControls.kt — editor bottom bar (rotate/flip/adjust/crop/key-frame buttons and the three sliders)
-- dev/astatin3/ma/gallery/ui/EditorFrameSheet.kt — key-frame timeline slider with a live scaled preview: picks which clip frame becomes the still
+- dev/astatin3/ma/gallery/ui/EditorFrameSheet.kt — key-frame timeline slider over a prefetched sample strip: picks which clip frame becomes the still
 - dev/astatin3/ma/gallery/ui/EditorCropOverlay.kt — draggable free-aspect crop overlay and its fit/crop geometry
 - dev/astatin3/ma/gallery/ui/MotionScrubberSheet.kt — burst filmstrip, slider, set-cover/save-frame actions
 - dev/astatin3/ma/gallery/ui/dialogs/ — create/rename/delete folder, remove-item, item-info and delete-item dialogs

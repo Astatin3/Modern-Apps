@@ -42,12 +42,6 @@ import dev.astatin3.ma.gallery.platform.MotionClip
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
-/** Longest side of the frame decode the slider previews while dragging. */
-private const val PREVIEW_MAX_EDGE = 480
-
-/** Quiet time before a slider move decodes its preview frame. */
-private const val PREVIEW_SETTLE_MS = 60L
-
 /**
  * Key-frame picker for a motion clip: one slider across the clip's full
  * timeline with the frame at the slider's position previewed above it.
@@ -58,14 +52,23 @@ private const val PREVIEW_SETTLE_MS = 60L
  * remembers the time for the saved motion photo's presentation timestamp.
  * [selectedMs] starts the slider on the current key frame.
  *
- * The preview is decoded with [FrameExtract.scaledFrameAt] on `Dispatchers.IO`
- * after the slider settles, never on the main thread, and the sheet degrades to
- * a hint when the clip has no readable duration.
+ * Decoding one frame of the clip costs a few hundred milliseconds on this class
+ * of device, so the preview does not decode per slider tick: opening the sheet
+ * prefetches [SAMPLE_COUNT] evenly spaced frames ([FrameExtract.prefetchSamples],
+ * in parallel) and a drag repaints from those, which is a cache read. Once the
+ * thumb rests for [EXACT_DECODE_DEBOUNCE_MS] the frame at its exact position is
+ * decoded and replaces the sample; on a clip short enough for the samples to be
+ * closer together than a video frame ([DENSE_STRIP_MS]) the nearest sample is
+ * that frame and no decode runs. [initialFrame] (the frame the editor already
+ * shows) is painted until the first sample arrives.
+ *
+ * The sheet degrades to a hint when the clip has no readable duration.
  */
 @Composable
 internal fun EditorFrameSheet(
     clip: MotionClip,
     selectedMs: Long?,
+    initialFrame: Bitmap?,
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -75,12 +78,26 @@ internal fun EditorFrameSheet(
     var sliderMs by remember(clip) {
         mutableLongStateOf((selectedMs ?: 0L).coerceIn(0L, durationMs))
     }
-    var preview by remember(clip) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(clip, sliderMs) {
-        if (durationMs <= 0) return@LaunchedEffect
-        // Settle before decoding so a drag does not queue a decode per tick.
-        delay(PREVIEW_SETTLE_MS)
-        FrameExtract.scaledFrameAt(context, uri, sliderMs, PREVIEW_MAX_EDGE)?.let { preview = it }
+    var sampleTimes by remember(clip) { mutableStateOf(LongArray(0)) }
+    var displayed by remember(clip) { mutableStateOf(initialFrame) }
+    LaunchedEffect(clip) {
+        FrameExtract.prefetchSamples(context, uri, durationMs, SAMPLE_EDGE, SAMPLE_COUNT) { time ->
+            sampleTimes = sampleTimes + time
+        }
+    }
+    LaunchedEffect(sliderMs, sampleTimes, durationMs) {
+        if (durationMs <= 0L) return@LaunchedEffect
+        if (sliderMs == selectedMs) {
+            // The editor's own frame is the exact frame at the starting position.
+            initialFrame?.let { displayed = it }
+            return@LaunchedEffect
+        }
+        // Repaint from the prefetched strip at once; the exact frame is only
+        // decoded once the thumb rests, so a drag queues no decodes at all.
+        FrameExtract.cachedSample(uri, sliderMs, SAMPLE_EDGE, sampleTimes)?.let { displayed = it }
+        if (durationMs <= DENSE_STRIP_MS) return@LaunchedEffect
+        delay(EXACT_DECODE_DEBOUNCE_MS)
+        FrameExtract.scaledFrameAt(context, uri, sliderMs, SAMPLE_EDGE)?.let { displayed = it }
     }
     val timeText =
         stringResource(
@@ -134,7 +151,7 @@ internal fun EditorFrameSheet(
                         modifier = Modifier.fillMaxWidth().height(160.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val frame = preview
+                        val frame = displayed
                         if (frame != null) {
                             Image(
                                 bitmap = frame.asImageBitmap(),
@@ -171,3 +188,19 @@ internal fun EditorFrameSheet(
         }
     }
 }
+
+/** Longest edge of the preview frames the scrubber paints. */
+private const val SAMPLE_EDGE = 480
+
+/** Sample frames prefetched across the clip for the drag preview. */
+private const val SAMPLE_COUNT = 8
+
+/** Quiet time after the last slider move before the exact frame is decoded. */
+private const val EXACT_DECODE_DEBOUNCE_MS = 120L
+
+/**
+ * Clips no longer than this have samples closer together than a video frame
+ * (about 40 ms), so the nearest sample is the frame the thumb is on and the
+ * extra decode is skipped.
+ */
+private const val DENSE_STRIP_MS = SAMPLE_COUNT * 40L

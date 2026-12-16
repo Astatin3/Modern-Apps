@@ -2,6 +2,8 @@ package dev.astatin3.ma.gallery.platform
 
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
@@ -97,4 +99,18 @@ object MotionClipTag {
                 stream.channel.use { channel -> VideoPosterTag.read(channel) }
             }
         }.getOrNull()
+
+    /**
+     * The poster JPEG as a bitmap: the frame the camera picked at capture.
+     * Decoding it takes milliseconds, unlike a frame decoded from the clip (a
+     * few hundred milliseconds), so the editor paints it while that runs.
+     */
+    suspend fun posterFrame(
+        context: Context,
+        uri: Uri,
+    ): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val jpeg = poster(context.contentResolver, uri)?.jpeg ?: return@withContext null
+            runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) }.getOrNull()
+        }
 }

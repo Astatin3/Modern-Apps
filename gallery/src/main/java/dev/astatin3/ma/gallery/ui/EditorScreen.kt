@@ -124,10 +124,23 @@ fun EditorScreen(
         mutableStateOf(if (item.kind == Kind.MOTION) item.coverMs else null)
     }
     var keyFrame by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    // A frame decoded from the clip costs a few hundred milliseconds on this
+    // class of device, so the editor first paints the key frame the camera
+    // embedded as a JPEG in the clip, then swaps in the preview decode when it
+    // lands.
+    LaunchedEffect(item.id, motionItem) {
+        if (!motionItem || keyFrame != null) return@LaunchedEffect
+        val uri = ItemUris.contentUri(item) ?: return@LaunchedEffect
+        val poster = MotionClipTag.posterFrame(context, uri)
+        if (poster != null && keyFrame == null) keyFrame = poster
+    }
     LaunchedEffect(keyFrameMs, clip, motionItem) {
         val motion = clip ?: return@LaunchedEffect
         val position = keyFrameMs ?: if (motionItem) 0L else return@LaunchedEffect
-        keyFrame = FrameExtract.frameAt(context, motion.uri, position)
+        // Preview resolution: a full-resolution decode of a 4K clip takes
+        // long enough to stall the editor, and the save path decodes the full
+        // frame again on its own.
+        keyFrame = FrameExtract.scaledFrameAt(context, motion.uri, position, PREVIEW_MAX_EDGE)
     }
     var frameSheetOpen by remember { mutableStateOf(false) }
 
@@ -174,7 +187,6 @@ fun EditorScreen(
                         item = item,
                         adjustments = edit,
                         clip = clip,
-                        keyFrame = keyFrame,
                         keyFrameMs = keyFrameMs,
                     )
                 saving = false
@@ -263,6 +275,7 @@ fun EditorScreen(
                 EditorFrameSheet(
                     clip = motion,
                     selectedMs = keyFrameMs,
+                    initialFrame = keyFrame,
                     onSelect = { ms -> keyFrameMs = ms },
                     onDismiss = { frameSheetOpen = false },
                 )
@@ -339,17 +352,17 @@ private suspend fun saveEdit(
     item: GalleryItem,
     adjustments: EditAdjustments,
     clip: MotionClip?,
-    keyFrame: Bitmap?,
     keyFrameMs: Long?,
 ): Uri? =
     withContext(Dispatchers.IO) {
         // A motion item is saved from its key frame (its first frame until the
         // user picks another); a classic motion still keeps its own still when
-        // no frame was picked.
+        // no frame was picked. The frame is decoded here at full resolution
+        // rather than reusing the editor's preview bitmap, which is downscaled.
         val position = keyFrameMs ?: if (item.kind == Kind.MOTION) 0L else null
         val frame =
             if (clip != null && position != null) {
-                keyFrame ?: FrameExtract.frameAt(context, clip.uri, position)
+                FrameExtract.frameAt(context, clip.uri, position)
             } else {
                 null
             }
@@ -362,6 +375,6 @@ private suspend fun saveEdit(
         val saved = EditExporter.save(context, edited, item)
         edited.recycle()
         decoded?.recycle()
-        if (frame != null && frame !== keyFrame) frame.recycle()
+        frame?.recycle()
         saved
     }
