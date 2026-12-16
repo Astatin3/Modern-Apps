@@ -54,10 +54,10 @@ class LibraryGroupingTest {
                 offsetSeconds,
             )
         assertEquals(2, result.size)
-        assertEquals(at(2026, 2, 1, 0, 0), result[0].key)
-        assertEquals(listOf("feb1"), result[0].items.map { it.id })
-        assertEquals(at(2026, 1, 31, 0, 0), result[1].key)
-        assertEquals(listOf("jan31b", "jan31"), result[1].items.map { it.id })
+        assertEquals(at(2026, 1, 31, 0, 0), result[0].key)
+        assertEquals(listOf("jan31", "jan31b"), result[0].items.map { it.id })
+        assertEquals(at(2026, 2, 1, 0, 0), result[1].key)
+        assertEquals(listOf("feb1"), result[1].items.map { it.id })
     }
 
     @Test
@@ -72,8 +72,8 @@ class LibraryGroupingTest {
                 offsetSeconds,
             )
         assertEquals(2, result.size)
-        assertEquals(at(2026, 2, 1, 0, 0), result[0].key)
-        assertEquals(at(2026, 1, 1, 0, 0), result[1].key)
+        assertEquals(at(2026, 1, 1, 0, 0), result[0].key)
+        assertEquals(at(2026, 2, 1, 0, 0), result[1].key)
     }
 
     @Test
@@ -89,7 +89,7 @@ class LibraryGroupingTest {
             )
         assertEquals(1, result.size)
         assertEquals(at(2026, 1, 1, 0, 0), result[0].key)
-        assertEquals(2, result[0].items.size)
+        assertEquals(listOf("jan", "feb"), result[0].items.map { it.id })
     }
 
     @Test

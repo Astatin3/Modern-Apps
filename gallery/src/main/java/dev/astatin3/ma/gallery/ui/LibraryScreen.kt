@@ -1,5 +1,6 @@
 package dev.astatin3.ma.gallery.ui
 
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,9 +11,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,6 +34,10 @@ import dev.astatin3.ma.gallery.domain.sections
 
 /**
  * The library timeline: a three-column grid grouped by day, month, or year.
+ *
+ * The timeline reads oldest first, so the newest item is the last cell at the
+ * bottom right, and the grid opens scrolled to it; changing the grouping
+ * re-positions the grid at the newest item again.
  *
  * [zoneOffsetSeconds] and [todayMs] are inputs rather than clock reads so a
  * preview renders the same headings as the running app. The grid's own loading
@@ -63,8 +73,31 @@ fun LibraryScreen(
         remember(libraryItems, grouping, zoneOffsetSeconds) {
             sections(libraryItems, grouping, zoneOffsetSeconds)
         }
+    val gridState = rememberLazyGridState()
+    // The newest item is the last cell: open there instead of at the top. The
+    // control row (index 0) plus one header per section precede the cells.
+    // Snapshots arrive in waves while the scan finishes, so every growth of
+    // the timeline re-pins the grid to the end until the user drags it.
+    val cellCount = 1 + grouped.size + grouped.sumOf { it.items.size }
+    val newestId =
+        grouped
+            .lastOrNull()
+            ?.items
+            ?.lastOrNull()
+            ?.id
+    val dragged by gridState.interactionSource.collectIsDraggedAsState()
+    var userScrolled by remember(grouping) { mutableStateOf(false) }
+    LaunchedEffect(dragged) {
+        if (dragged) userScrolled = true
+    }
+    LaunchedEffect(newestId, cellCount, grouping) {
+        if (!userScrolled && cellCount > 1) {
+            gridState.scrollToItem(cellCount - 1)
+        }
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
+        state = gridState,
         modifier = modifier,
         contentPadding = PaddingValues(1.5.dp),
         horizontalArrangement = Arrangement.spacedBy(1.5.dp),

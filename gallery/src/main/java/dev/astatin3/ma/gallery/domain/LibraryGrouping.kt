@@ -15,8 +15,9 @@ data class Section(
 
 /**
  * Buckets [items] into day ([Grouping.ALL]), month, or year sections in the
- * zone described by [zoneOffsetSeconds]. Items and sections are newest first;
- * empty input yields an empty list.
+ * zone described by [zoneOffsetSeconds]. Items and sections run oldest first,
+ * so the timeline reads top to bottom into the newest item; empty input yields
+ * an empty list.
  */
 fun sections(
     items: List<GalleryItem>,
@@ -26,10 +27,10 @@ fun sections(
     if (items.isEmpty()) return emptyList()
     val offset = ZoneOffset.ofTotalSeconds(zoneOffsetSeconds)
     val buckets = LinkedHashMap<Long, MutableList<GalleryItem>>()
-    for (item in items.sortedByDescending { it.dateTakenMs }) {
+    for (item in items.sortedBy { it.dateTakenMs }) {
         buckets.getOrPut(sectionStart(item.dateTakenMs, grouping, offset)) { mutableListOf() }.add(item)
     }
-    return buckets.map { Section(it.key, it.value) }.sortedByDescending { it.key }
+    return buckets.map { Section(it.key, it.value) }.sortedBy { it.key }
 }
 
 private fun sectionStart(
