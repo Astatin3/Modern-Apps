@@ -94,6 +94,12 @@
     <!-- Video codec description: most efficient but may not be supported everywhere -->
     <string name="codec_av1_description">Most efficient</string>
 
+    <!-- SettingsPage: topic headers for the grouped settings form -->
+    <string name="settings_photos">Photos</string>
+    <string name="settings_video">Video</string>
+    <string name="settings_processing">Processing</string>
+    <string name="settings_privacy">Privacy</string>
+
     <!-- Photo format settings (SettingsPage) -->
     <string name="settings_photo_format">Photo format</string>
     <string name="photo_format_jpeg_label">JPEG</string>

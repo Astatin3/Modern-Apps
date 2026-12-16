@@ -1,5 +1,6 @@
 package dev.astatin3.ma.camera.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -185,13 +186,17 @@ class CameraPanesComposeTest {
     @Test fun postProcessingSettingsRender() {
         var noise: Boolean? = null
         rule.setContent {
-            CameraPostProcessingSettings(
-                noiseReductionEnabled = true, edgeSharpeningEnabled = false,
-                motionPhotoDuration = MotionPhotoDuration.THREE,
-                onNoiseReductionChange = { noise = it },
-                onEdgeSharpeningChange = {},
-                onMotionDurationChange = {},
-            )
+            Column {
+                CameraProcessingSettings(
+                    noiseReductionEnabled = true, edgeSharpeningEnabled = false,
+                    onNoiseReductionChange = { noise = it },
+                    onEdgeSharpeningChange = {},
+                )
+                CameraMotionPhotoSettings(
+                    motionPhotoDuration = MotionPhotoDuration.THREE,
+                    onMotionDurationChange = {},
+                )
+            }
         }
         rule.onNodeWithText("Noise reduction").assertIsDisplayed()
         assertEquals(null, noise)

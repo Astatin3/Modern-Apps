@@ -258,46 +258,52 @@ internal fun CameraSettingsContent(
             onChooseFolder = onChooseFolder,
             onReset = onResetSaveLocation,
         )
-        CameraCodecSettings(
-            videoCodec = videoCodec,
-            audioInputDevice = audioInputDevice,
-            audioInputDeviceOptions = audioInputDeviceOptions,
-            onVideoCodecChange = onVideoCodecChange,
-            onAudioInputDeviceChange = onAudioInputDeviceChange,
-        )
-
-        SettingsSection(title = stringResource(R.string.settings_mirror_front)) {
+        SettingsSection(title = stringResource(R.string.settings_photos)) {
+            CameraPhotoFormatSettings(
+                photoFormat = photoFormat,
+                jpegQuality = jpegQuality,
+                onPhotoFormatChange = onPhotoFormatChange,
+                onJpegQualityChange = onJpegQualityChange,
+            )
             SettingsSwitchRow(
-                title = stringResource(R.string.settings_mirror_front_description),
+                title = stringResource(R.string.settings_mirror_front),
+                supportingText = stringResource(R.string.settings_mirror_front_description),
                 checked = mirrorFront,
                 onCheckedChange = onMirrorFrontChange,
             )
         }
-
-        CameraPhotoFormatSettings(
-            photoFormat = photoFormat,
-            jpegQuality = jpegQuality,
-            onPhotoFormatChange = onPhotoFormatChange,
-            onJpegQualityChange = onJpegQualityChange,
-        )
-
-        CameraPostProcessingSettings(
-            noiseReductionEnabled = noiseReductionEnabled,
-            edgeSharpeningEnabled = edgeSharpeningEnabled,
-            motionPhotoDuration = motionPhotoDuration,
-            motionPhotoFrameRate = motionPhotoFrameRate,
-            motionFrameRateOptions = motionFrameRateOptions,
-            motionPreRoll = motionPreRoll,
-            onNoiseReductionChange = onNoiseReductionChange,
-            onEdgeSharpeningChange = onEdgeSharpeningChange,
-            onMotionDurationChange = onMotionDurationChange,
-            onMotionFrameRateChange = onMotionFrameRateChange,
-            onMotionPreRollChange = onMotionPreRollChange,
-        )
-
-        SettingsSection(title = stringResource(R.string.settings_location)) {
+        SettingsSection(title = stringResource(R.string.settings_motion_photo)) {
+            CameraMotionPhotoSettings(
+                motionPhotoDuration = motionPhotoDuration,
+                motionPhotoFrameRate = motionPhotoFrameRate,
+                motionFrameRateOptions = motionFrameRateOptions,
+                motionPreRoll = motionPreRoll,
+                onMotionDurationChange = onMotionDurationChange,
+                onMotionFrameRateChange = onMotionFrameRateChange,
+                onMotionPreRollChange = onMotionPreRollChange,
+            )
+        }
+        SettingsSection(title = stringResource(R.string.settings_video)) {
+            CameraCodecSettings(
+                videoCodec = videoCodec,
+                audioInputDevice = audioInputDevice,
+                audioInputDeviceOptions = audioInputDeviceOptions,
+                onVideoCodecChange = onVideoCodecChange,
+                onAudioInputDeviceChange = onAudioInputDeviceChange,
+            )
+        }
+        SettingsSection(title = stringResource(R.string.settings_processing)) {
+            CameraProcessingSettings(
+                noiseReductionEnabled = noiseReductionEnabled,
+                edgeSharpeningEnabled = edgeSharpeningEnabled,
+                onNoiseReductionChange = onNoiseReductionChange,
+                onEdgeSharpeningChange = onEdgeSharpeningChange,
+            )
+        }
+        SettingsSection(title = stringResource(R.string.settings_privacy)) {
             SettingsSwitchRow(
-                title = stringResource(R.string.settings_location_description),
+                title = stringResource(R.string.settings_location),
+                supportingText = stringResource(R.string.settings_location_description),
                 checked = locationEnabled,
                 onCheckedChange = onLocationEnabledChange,
             )

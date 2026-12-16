@@ -1,5 +1,6 @@
 package dev.astatin3.ma.camera.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasScrollAction
@@ -114,13 +115,17 @@ class CameraCovC2SettingsTest {
         var edge = false
         var duration = MotionPhotoDuration.ONE
         rule.setContent {
-            CameraPostProcessingSettings(
-                noiseReductionEnabled = noise, edgeSharpeningEnabled = edge,
-                motionPhotoDuration = duration,
-                onNoiseReductionChange = { noise = it },
-                onEdgeSharpeningChange = { edge = it },
-                onMotionDurationChange = { duration = it },
-            )
+            Column {
+                CameraProcessingSettings(
+                    noiseReductionEnabled = noise, edgeSharpeningEnabled = edge,
+                    onNoiseReductionChange = { noise = it },
+                    onEdgeSharpeningChange = { edge = it },
+                )
+                CameraMotionPhotoSettings(
+                    motionPhotoDuration = duration,
+                    onMotionDurationChange = { duration = it },
+                )
+            }
         }
         rule.onAllNodes(isToggleable())[0].performClick()
         assertEquals(false, noise)
@@ -137,12 +142,16 @@ class CameraCovC2SettingsTest {
     @Test fun motionPhotoSingleDropdownOffersOffAndLengths() {
         var duration = MotionPhotoDuration.THREE
         rule.setContent {
-            CameraPostProcessingSettings(
-                noiseReductionEnabled = true, edgeSharpeningEnabled = true,
-                motionPhotoDuration = duration,
-                onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
-                onMotionDurationChange = { duration = it },
-            )
+            Column {
+                CameraProcessingSettings(
+                    noiseReductionEnabled = true, edgeSharpeningEnabled = true,
+                    onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
+                )
+                CameraMotionPhotoSettings(
+                    motionPhotoDuration = duration,
+                    onMotionDurationChange = { duration = it },
+                )
+            }
         }
         // The clip length stays a dropdown: the only toggles are the two
         // post-processing switches plus the pre-roll buffer switch.
@@ -157,12 +166,16 @@ class CameraCovC2SettingsTest {
 
     @Test fun motionPhotoOffShownAndCapturePathOffOnJpeg() {
         rule.setContent {
-            CameraPostProcessingSettings(
-                noiseReductionEnabled = true, edgeSharpeningEnabled = true,
-                motionPhotoDuration = MotionPhotoDuration.OFF,
-                onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
-                onMotionDurationChange = {},
-            )
+            Column {
+                CameraProcessingSettings(
+                    noiseReductionEnabled = true, edgeSharpeningEnabled = true,
+                    onNoiseReductionChange = {}, onEdgeSharpeningChange = {},
+                )
+                CameraMotionPhotoSettings(
+                    motionPhotoDuration = MotionPhotoDuration.OFF,
+                    onMotionDurationChange = {},
+                )
+            }
         }
         rule.onNodeWithText(str(dev.astatin3.ma.camera.R.string.settings_motion_photo_off))
             .assertIsDisplayed()

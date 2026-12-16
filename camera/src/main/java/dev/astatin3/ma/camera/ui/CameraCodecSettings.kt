@@ -20,7 +20,6 @@ import com.vayunmathur.library.ui.IconCheck
 import com.vayunmathur.library.ui.MaterialTheme
 import com.vayunmathur.library.ui.OutlinedButton
 import com.vayunmathur.library.ui.SelectableDropdownMenuItem
-import com.vayunmathur.library.ui.SettingsSection
 import com.vayunmathur.library.ui.Text
 import dev.astatin3.ma.camera.R
 import dev.astatin3.ma.camera.platform.CodecSupport
@@ -29,12 +28,12 @@ import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceOption
 import dev.astatin3.ma.camera.platform.camera2.AudioInputDeviceSelection
 
 /**
- * Codec and audio-device pickers owned by [SettingsPage]: the video codec
- * and audio input device dropdowns. The device picker lists physical
- * microphones (only real connected devices; no synthetic default row); there
- * is no AudioSource-type or audio-codec picker (recording audio is always
- * Opus from the CAMCORDER source). Stateless: the caller passes values
- * plus change callbacks.
+ * Codec and audio-device rows owned by [SettingsPage]: the video codec and
+ * audio input device dropdowns. The device picker lists physical microphones
+ * (only real connected devices; no synthetic default row); there is no
+ * AudioSource-type or audio-codec picker (recording audio is always Opus from
+ * the CAMCORDER source). Rows only — the page owns the section. Stateless:
+ * the caller passes values plus change callbacks.
  */
 @Composable
 fun CameraCodecSettings(
@@ -54,15 +53,20 @@ fun CameraCodecSettings(
             }
         }
         if (availableCodecs.size > 1) {
-            SettingsSection(title = stringResource(R.string.settings_video_codec)) {
-                // Built from [OutlinedButton] + [DropdownMenu] rather than the library's
-                // `ExposedDropdownMenu` wrapper, which currently recurses into itself.
-                var expanded by remember { mutableStateOf(false) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {
+            // Built from [OutlinedButton] + [DropdownMenu] rather than the library's
+            // `ExposedDropdownMenu` wrapper, which currently recurses into itself.
+            var expanded by remember { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    stringResource(R.string.settings_video_codec),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { expanded = true },
                         modifier = Modifier.fillMaxWidth()
@@ -105,20 +109,25 @@ fun CameraCodecSettings(
             }
         }
 
-        SettingsSection(title = stringResource(R.string.settings_audio_input_device)) {
-            // Built from [OutlinedButton] + [DropdownMenu] rather than the library's
-            // `ExposedDropdownMenu` wrapper, which currently recurses into itself.
-            var audioExpanded by remember { mutableStateOf(false) }
-            // Only real devices are listed; a chosen device that is no
-            // longer connected (or no explicit choice yet) selects no row.
-            val selectedOption = audioInputDeviceOptions.firstOrNull {
-                it.selection == audioInputDevice
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
+        // Built from [OutlinedButton] + [DropdownMenu] rather than the library's
+        // `ExposedDropdownMenu` wrapper, which currently recurses into itself.
+        var audioExpanded by remember { mutableStateOf(false) }
+        // Only real devices are listed; a chosen device that is no
+        // longer connected (or no explicit choice yet) selects no row.
+        val selectedOption = audioInputDeviceOptions.firstOrNull {
+            it.selection == audioInputDevice
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Text(
+                stringResource(R.string.settings_audio_input_device),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = { audioExpanded = true },
                     modifier = Modifier.fillMaxWidth()
