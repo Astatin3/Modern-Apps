@@ -20,7 +20,7 @@ _Install: ./install camera (dev by default)._
 - QR/barcode scanning (zxing) and optional GPS geotagging written into EXIF
 - Motion Photo: with the setting on, a plain PHOTO shutter records one fixed-length (1/3/5 s) silent MP4 in the live preview session (no camera teardown, viewfinder keeps streaming) instead of taking a still — no JPEG, no trailer; the clip lands as `VID_<timestamp>.mp4` and ordinary galleries play it as a video. With **Buffer before the press** on (`camera_motion_pre_roll`), half the clip is recorded before the press: the encoder runs while Motion Photo is on and the take starts from its ring
 - Top-bar pickers: flash (Off/Auto/On via menu, long-press torch), aspect (4:3/16:9/1:1 menu), timer (Off/1/3/5/10 s menu), and one resolution menu per mode family — video lists real encoder+HAL resolution/fps combinations, PHOTO/PORTRAIT list real JPEG still sizes; choices persist in `data/CameraSettings.kt` and default to the highest supported (panorama/photosphere and slo-mo have no resolution menu)
-- Settings: JPEG quality (100/95/90/85/80, default 95) beside Photo format; applied to HAL JPEG requests and every software JPEG producer (processed stills, night merge, panorama frames/stitch, video snapshots, AVIF EXIF carrier)
+- Settings page is grouped by topic, each section a title over rows-only child composables: Save location; Photos (Photo format, JPEG quality — 100/95/90/85/80, default 95 — and selfie mirroring); Motion photo (pre-roll, clip length, frame rate); Video (codec, audio input device); Processing (noise reduction, edge sharpening); Privacy (location tag). JPEG quality applies to HAL JPEG requests and every software JPEG producer (processed stills, night merge, panorama frames/stitch, video snapshots, AVIF EXIF carrier)
 **Architecture / data-flow:** Single-screen `ui/CameraScreen` + `platform/CameraViewModel` over per-mode `platform/` session objects on the `platform/camera2/` driver; `domain/` holds pure lens-selection logic, `platform/` capability queries; heavy work (stitch, night align, bokeh) goes through Rust JNI (`platform/StitchNative`) and lands in MediaStore via `data/MediaStoreSaver`. `onCreateBeforeContent` only honors the `ACTION_IMAGE_CAPTURE` capture-for-result intent; `Content()` sits behind a camera+mic permission gate.
 **Lens selection:** `platform/LensSelector.enumerateLenses` feeds `domain/LensDiscovery` with every top-level camera id plus each logical camera's `getPhysicalCameraIds()` sub-cameras (validated against their stream-configuration maps); the Camera2 preview always opens the facing's logical camera, so lens stops (sub-1x / tele included) are reached through the single continuous `ui/ZoomBar` row and pinch zoom, which apply the ratio to that session rather than opening a sub-camera id; live scrub/pinch moves go through `setZoomRatioLive` (no persistence, no lens sync), and only the committed final ratio (chip tap, scrub/pinch release, lens/Wear selection, via `setZoomRatio`) landing on a lens's nominal ratio syncs `selectedLens` to that lens (startup persistence + night-detection reset, via `syncSelectedLensToZoomStop`), while a ratio between stops leaves the selection alone.
 **Entry points + reading order:** `MainActivity.kt` → `Route.kt` (`Route.Camera`/`Settings`) → `ui/CameraScreen.kt` → `platform/CameraViewModel.kt` → `platform/CameraSessions.kt` → `platform/PanoramaEngine.kt` / `NightCaptureEngine.kt`.
@@ -110,8 +110,11 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/ui/CameraStatusIndicators.kt
 - dev/astatin3/ma/camera/ui/CameraWideLayout.kt
 - dev/astatin3/ma/camera/ui/ZoomBar.kt — the single zoom row (shown by default in `CameraSettingsColumn` when no setting pane is selected, hidden in zoom-locked panorama/photosphere; there is no zoom entry in the config row below it): continuous relative scrub (live via `setZoomRatioLive`, committed on release) + lens-stop chips, numbers rotating with device orientation. Scrub mapping is the pure `domain/ZoomScrub.kt` (log-scale, slop-compensated, monotonic across lens stops, chip set frozen mid-scrub)
-- dev/astatin3/ma/camera/ui/SettingsPage.kt
-- dev/astatin3/ma/camera/ui/CameraPostProcessingSettings.kt
+- dev/astatin3/ma/camera/ui/SettingsPage.kt — stacks the settings rows under titled sections: Save location; Photos (format, quality, selfie mirroring); Motion photo (pre-roll, clip length, frame rate); Video (codec, audio input); Processing (noise reduction, edge sharpening); Privacy (location)
+- dev/astatin3/ma/camera/ui/CameraPhotoFormatSettings.kt — Photo format dropdown + JPEG quality rows
+- dev/astatin3/ma/camera/ui/CameraMotionPhotoSettings.kt — motion-photo pre-roll switch, clip length and frame-rate dropdowns
+- dev/astatin3/ma/camera/ui/CameraCodecSettings.kt — video codec and audio input device dropdowns
+- dev/astatin3/ma/camera/ui/CameraProcessingSettings.kt — noise reduction and edge sharpening switches
 ### platform/ — ViewModel, sessions, engines
 - dev/astatin3/ma/camera/platform/CameraViewModel.kt
 - dev/astatin3/ma/camera/platform/CameraViewModelActions.kt
@@ -160,8 +163,8 @@ path, and the watch-side `sync/WearLinkBridge` is created only by
 - dev/astatin3/ma/camera/data/MediaStoreSaver.kt
 - dev/astatin3/ma/camera/data/CameraSettings.kt
 - dev/astatin3/ma/camera/data/CameraSaveLocation.kt
-- dev/astatin3/ma/camera/data/CameraSaveRouting.kt — `saveVideoStaged` embeds the recording's first-frame poster box (`VideoPosterEmbedder`) into the staged cache file before the MediaStore/SAF copy; a motion take passes `motionPhoto = true`, which sets the poster box's motion flag so the gallery reads the clip as a photo
-- dev/astatin3/ma/camera/data/VideoPosterEmbedder.kt — extracts the first sync frame, bakes container rotation, caps it at 48 KiB, and appends it via `VideoPosterTag`
+- dev/astatin3/ma/camera/data/CameraSaveRouting.kt — `saveVideoStaged` embeds the recording's poster box (`VideoPosterEmbedder`) into the staged cache file before the MediaStore/SAF copy; a motion take passes `motionPhoto = true`, which sets the poster box's motion flag so the gallery reads the clip as a photo
+- dev/astatin3/ma/camera/data/VideoPosterEmbedder.kt — extracts the poster frame, bakes container rotation, caps it at 48 KiB, and appends it via `VideoPosterTag`; a motion take's poster is its **sharpest frame** (eight evenly spaced frames scored with `library.media.SharpnessScore`, decoded at 320 px) and that frame's time goes into the box's generation-2 key-frame field, so the gallery shows and edits the key frame without scanning the clip again — ordinary videos keep the first sync frame and no key-frame time
 
 ## Verify (this module only)
 ```
