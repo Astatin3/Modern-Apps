@@ -13,7 +13,7 @@ _Install: ./install gallery (dev by default)._
 ## Overview
 **Purpose:** An offline gallery for the user's own photos and videos, with motion photos and bursts kept as single items and optional sidecar metadata written next to the files.
 **Key features:**
-- Library, folder and search tabs over local media, with All/Months/Years grouping; the three-column grid runs oldest first, so the newest item sits bottom-right and the grid opens already scrolled there
+- Library, folder and search tabs over local media, with All/Months/Years grouping; every media grid fills right-to-left (the first cell of a row at the right, the next to its left) with oldest first, so the newest item sits bottom-left and the grid opens already scrolled there
 - Filesystem folders, SAF source folders granted through a system folder picker, and manual user folders (create, rename, delete, add/remove items)
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
 - Full-screen pager viewer with zoom and iOS-style chrome (info, share, favorite, delete); motion photos show their still with a LIVE pill and never play in the viewer — a clip-file motion photo paints its own key frame instead of a still
@@ -95,7 +95,8 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/domain/EditAdjustments.kt — pure edit model (turns, flips, normalized crop, brightness/contrast/saturation ranges) with identity + clamping helpers
 ### ui/ — tab shell, grids, folders and dialogs
 - dev/astatin3/ma/gallery/ui/GalleryTabsScreen.kt — tab state, title/search/FAB/bottom bar, content switch
-- dev/astatin3/ma/gallery/ui/LibraryScreen.kt — grouped three-column grid, oldest first, opening scrolled to the newest (bottom-right) + All/Months/Years control
+- dev/astatin3/ma/gallery/ui/LibraryScreen.kt — grouped three-column grid, oldest first, opening scrolled to the newest (bottom-left) + All/Months/Years control
+- dev/astatin3/ma/gallery/ui/RtlMediaGrid.kt — the three-column `RtlMediaGrid` all media grids use: right-to-left placement with each item's own content kept left-to-right via `LtrContent`
 - dev/astatin3/ma/gallery/ui/LibrarySectionHeader.kt — day/month/year headings (Today/Yesterday)
 - dev/astatin3/ma/gallery/ui/MediaGridCell.kt — square cell, duration/LIVE pills, picker checkbox
 - dev/astatin3/ma/gallery/ui/MediaThumbnail.kt — default `AsyncImage` cover

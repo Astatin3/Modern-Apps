@@ -1,19 +1,14 @@
 package dev.astatin3.ma.gallery.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.vayunmathur.library.ui.AppScaffold
 import com.vayunmathur.library.ui.EmptyState
 import com.vayunmathur.library.ui.Text
@@ -75,29 +70,27 @@ fun FolderDetailScreen(
             }
             return@AppScaffold
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(1.5.dp),
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-            verticalArrangement = Arrangement.spacedBy(1.5.dp),
-        ) {
+        RtlMediaGrid(modifier = Modifier.padding(padding).fillMaxSize()) {
             grouped.forEach { section ->
                 item(span = { GridItemSpan(maxLineSpan) }, key = "section-${section.key}") {
-                    LibrarySectionHeader(
-                        sectionKey = section.key,
-                        grouping = Grouping.ALL,
-                        todayMs = todayMs,
-                        zoneOffsetSeconds = zoneOffsetSeconds,
-                    )
+                    LtrContent {
+                        LibrarySectionHeader(
+                            sectionKey = section.key,
+                            grouping = Grouping.ALL,
+                            todayMs = todayMs,
+                            zoneOffsetSeconds = zoneOffsetSeconds,
+                        )
+                    }
                 }
                 items(section.items, key = { it.id }) { item ->
-                    MediaGridCell(
-                        item = item,
-                        onClick = { onOpenItem(item.id) },
-                        onLongClick = onRemoveItem?.let { remove -> { remove(item.id) } },
-                        thumbnail = thumbnail,
-                    )
+                    LtrContent {
+                        MediaGridCell(
+                            item = item,
+                            onClick = { onOpenItem(item.id) },
+                            onLongClick = onRemoveItem?.let { remove -> { remove(item.id) } },
+                            thumbnail = thumbnail,
+                        )
+                    }
                 }
             }
         }

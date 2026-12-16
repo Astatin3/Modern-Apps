@@ -9,7 +9,7 @@ import androidx.room3.migration.Migration
 import com.vayunmathur.library.util.DatabaseHelper
 import com.vayunmathur.library.util.DatabaseMigrations
 import com.vayunmathur.library.util.databases
-import net.zetetic.database.sqlcipher.driver.SQLCipherDriver
+import net.zetetic.database.sqlcipher.SQLiteGlobal
 import java.io.File
 import java.io.FileInputStream
 
@@ -149,25 +149,29 @@ private fun <T : RoomDatabase> Context.openRoomDatabase(
         builder.fallbackToDestructiveMigrationFrom(true, *destructiveFrom.toIntArray())
     }
 
-    builder.setDriver(SQLCipherDriver(password.toByteArray(Charsets.UTF_8), null, null))
+    builder.setDriver(WalSqlCipherDriver(password.toByteArray(Charsets.UTF_8), null, null))
 
-    // One connection, not Room's default pool of five.
+    // One connection, not SQLCipher's default WAL pool of ten.
     //
-    // Room picks the pool from the journal mode in `RoomDatabase.Builder.build()`: TRUNCATE gets
-    // `SingleConnection`, anything else - including the AUTOMATIC default, which resolves to WAL -
-    // gets `MultipleConnection(4, 1)`. That is fine for plain SQLite, where opening a connection is
-    // cheap, but SQLCipher derives the page key on every open, and at the default 256,000 PBKDF2
-    // iterations that is on the order of a second each. Five of them is the several-second blank
-    // screen on a cold start.
+    // Room's pool setting alone is not enough here: the SQLCipher driver reports
+    // `hasConnectionPool() = true`, so Room hands pooling to the driver and never reads its own
+    // `setSingleConnectionPool()`. SQLCipher sizes its pool from
+    // `SQLiteGlobal.getWALConnectionPoolSize()` (10) once the WAL flag is on, and it derives the
+    // page key on every connection it opens - 256,000 PBKDF2 iterations, on the order of a second
+    // on the devices these apps run on. Concurrent first queries (the gallery opens three on a
+    // cold start) then key three connections one after another, which is the several-second blank
+    // screen. Pin the driver's pool to one connection; `WalSqlCipherDriver` opens with WAL already
+    // enabled so enabling it does not reopen (and re-key) that one connection either.
     //
     // This is a restoration rather than a new tuning decision: before the Room 3 migration the
-    // builder set `setJournalMode(TRUNCATE)`, which under Room 3 means exactly this pool. The
-    // migration swapped the open-helper for the driver and dropped that line, silently turning one
-    // key derivation into five. Keeping WAL and asking for a single connection explicitly is
-    // strictly better than going back to TRUNCATE, which would also slow every write down.
+    // builder set `setJournalMode(TRUNCATE)`, which under Room 3 means exactly a single connection.
+    // The migration swapped the open-helper for the driver and dropped that line, silently turning
+    // one key derivation into five. Keeping WAL and a single connection is strictly better than
+    // going back to TRUNCATE, which would also slow every write down.
     //
     // The cost is that reads no longer run concurrently with a write. These are single-user apps
     // with small databases, and it is what they did for their whole history before the migration.
+    SQLiteGlobal.setWALConnectionPoolSize(1)
     builder.setSingleConnectionPool()
 
     return builder.build()
