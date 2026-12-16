@@ -100,6 +100,7 @@ internal fun CameraPreviewSurface(
         // Camera2 preview: TextureView-backed, same overlay tree /
         // RenderEffects below. The gate guarantees a resolved lens id.
         val motionPhotoDuration by viewModel.motionPhotoDuration.collectAsState()
+        val motionPreRoll by viewModel.motionPreRoll.collectAsState()
         val motionFrameRate by viewModel.motionPhotoFrameRate.collectAsState()
         val motionQualityOptions by viewModel.motionQualityOptions.collectAsState()
         // Timed takes record at the motion-photo frame rate; the session's
@@ -138,6 +139,8 @@ internal fun CameraPreviewSurface(
             videoCodec = state.videoCodec,
             videoQuality = motionQuality,
             requestedStillSize = state.stillSizeSelection,
+            motionPreRollWindowMs =
+                if (motionPhotoEnabled && motionPreRoll) motionPhotoDuration.millis else 0,
             onBindRequested = { viewModel.noteCamera2BindRequested() },
             modifier = previewModifier,
         )

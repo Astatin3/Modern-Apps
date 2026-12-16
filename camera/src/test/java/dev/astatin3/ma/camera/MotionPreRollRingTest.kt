@@ -1,8 +1,13 @@
 package dev.astatin3.ma.camera
 
+import dev.astatin3.ma.camera.domain.LensFacing
+import dev.astatin3.ma.camera.domain.VideoQualityTier
+import dev.astatin3.ma.camera.platform.MotionPreRollEncoder
 import dev.astatin3.ma.camera.platform.MotionPreRollPolicy
 import dev.astatin3.ma.camera.platform.MotionPreRollRing
 import dev.astatin3.ma.camera.platform.PreRollSample
+import dev.astatin3.ma.camera.platform.RecordingPlan
+import dev.astatin3.ma.camera.platform.VideoCodec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -58,6 +63,36 @@ class MotionPreRollRingTest {
         assertTrue(ring.isEmpty)
         assertEquals(0, ring.sizeBytes)
         assertEquals(emptyList(), ring.snapshot())
+    }
+
+    private fun plan(tier: VideoQualityTier) =
+        RecordingPlan(
+            facing = LensFacing.BACK,
+            codec = VideoCodec.AVC,
+            cameraId = "0",
+            mime = "video/avc",
+            useAv1 = false,
+            useHevc = false,
+            tier = tier,
+            sensorOrientationDegrees = 90,
+            snapshotLensFacing = LensFacing.BACK,
+            boostAllowed = false,
+            fps = 30,
+        )
+
+    @Test
+    fun `the ring cap is the window's bitrate with headroom, never below the floor`() {
+        // FHD at 25 Mbps for a 125 ms pre-roll: 390625 bytes, tripled.
+        assertEquals(1_171_875, MotionPreRollEncoder.estimateBytes(plan(VideoQualityTier.FHD), 250))
+        // A 10 ms window is small enough that the floor wins.
+        assertEquals(64 * 1024, MotionPreRollEncoder.estimateBytes(plan(VideoQualityTier.SD), 10))
+    }
+
+    @Test
+    fun `the memory gate wants twice the ring`() {
+        assertTrue(MotionPreRollPolicy.hasHeadroom(availableBytes = 2_000, requiredBytes = 1_000))
+        assertFalse(MotionPreRollPolicy.hasHeadroom(availableBytes = 1_999, requiredBytes = 1_000))
+        assertFalse(MotionPreRollPolicy.hasHeadroom(availableBytes = 10_000, requiredBytes = 0))
     }
 
     @Test

@@ -229,6 +229,10 @@ class CameraViewModel(internal val app: Application) : AndroidViewModel(app) {
     // a request and is clamped at plan time.
     internal val motionPhotoFrameRateMutable = MutableStateFlow(MOTION_PHOTO_DEFAULT_FPS)
     val motionPhotoFrameRate = motionPhotoFrameRateMutable.asStateFlow()
+
+    /** Whether a take buffers half its clip before the shutter press. */
+    internal val motionPreRollMutable = MutableStateFlow(false)
+    val motionPreRoll = motionPreRollMutable.asStateFlow()
     internal val motionQualityOptionsMutable = MutableStateFlow(
         listOf(dev.astatin3.ma.camera.domain.VideoQualityOption(dev.astatin3.ma.camera.domain.VideoQualityTier.FHD, MOTION_PHOTO_DEFAULT_FPS))
     )

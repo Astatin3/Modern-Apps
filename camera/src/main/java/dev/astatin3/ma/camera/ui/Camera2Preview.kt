@@ -75,12 +75,14 @@ internal fun Camera2Preview(
     videoQuality: VideoQualityOption? = null,
     /** Stored still JPEG size; session rebinds when it changes. */
     requestedStillSize: FrameSize? = null,
+    /** Clip length buffered before the press; 0 records from the press. */
+    motionPreRollWindowMs: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val motionRequest = remember(motionPhotoEnabled, videoCodec, videoQuality) {
+    val motionRequest = remember(motionPhotoEnabled, videoCodec, videoQuality, motionPreRollWindowMs) {
         if (motionPhotoEnabled && videoCodec != null) {
-            MotionPhotoSessionRequest(videoCodec, videoQuality)
+            MotionPhotoSessionRequest(videoCodec, videoQuality, motionPreRollWindowMs)
         } else {
             null
         }

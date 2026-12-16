@@ -26,6 +26,7 @@ import dev.astatin3.ma.camera.data.setLocationEnabled
 import dev.astatin3.ma.camera.data.setMirrorFront
 import dev.astatin3.ma.camera.data.setMotionPhotoDuration
 import dev.astatin3.ma.camera.data.setMotionPhotoFrameRate
+import dev.astatin3.ma.camera.data.setMotionPreRoll
 import dev.astatin3.ma.camera.data.setNoiseReductionEnabled
 import dev.astatin3.ma.camera.data.setPhotoFormat
 import dev.astatin3.ma.camera.data.setSaveTreeUri
@@ -75,6 +76,7 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
     val motionPhotoDuration by viewModel.motionPhotoDuration.collectAsState()
     val motionPhotoFrameRate by viewModel.motionPhotoFrameRate.collectAsState()
     val motionQualityOptions by viewModel.motionQualityOptions.collectAsState()
+    val motionPreRoll by viewModel.motionPreRoll.collectAsState()
     val saveTarget by viewModel.saveTarget.collectAsState()
     val context = LocalContext.current
     // Physical input devices, refreshed when devices connect/disconnect.
@@ -192,6 +194,8 @@ fun <T : NavKey> SettingsPage(backStack: NavBackStack<T>, viewModel: CameraViewM
                 onEdgeSharpeningChange = { viewModel.setEdgeSharpeningEnabled(it) },
                 onMotionDurationChange = { viewModel.setMotionPhotoDuration(it) },
                 onMotionFrameRateChange = { viewModel.setMotionPhotoFrameRate(it) },
+                motionPreRoll = motionPreRoll,
+                onMotionPreRollChange = { viewModel.setMotionPreRoll(it) },
                 onLocationEnabledChange = { enabled ->
                     if (enabled) {
                         requestLocation()
@@ -227,6 +231,7 @@ internal fun CameraSettingsContent(
     motionPhotoDuration: MotionPhotoDuration,
     motionPhotoFrameRate: Int = MOTION_PHOTO_DEFAULT_FPS,
     motionFrameRateOptions: List<Int> = listOf(MOTION_PHOTO_DEFAULT_FPS),
+    motionPreRoll: Boolean = false,
     locationEnabled: Boolean,
     onChooseFolder: () -> Unit,
     onResetSaveLocation: () -> Unit,
@@ -238,6 +243,7 @@ internal fun CameraSettingsContent(
     onNoiseReductionChange: (Boolean) -> Unit,
     onEdgeSharpeningChange: (Boolean) -> Unit,
     onMotionDurationChange: (MotionPhotoDuration) -> Unit,
+    onMotionPreRollChange: (Boolean) -> Unit = {},
     onMotionFrameRateChange: (Int) -> Unit = {},
     onLocationEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -281,10 +287,12 @@ internal fun CameraSettingsContent(
             motionPhotoDuration = motionPhotoDuration,
             motionPhotoFrameRate = motionPhotoFrameRate,
             motionFrameRateOptions = motionFrameRateOptions,
+            motionPreRoll = motionPreRoll,
             onNoiseReductionChange = onNoiseReductionChange,
             onEdgeSharpeningChange = onEdgeSharpeningChange,
             onMotionDurationChange = onMotionDurationChange,
             onMotionFrameRateChange = onMotionFrameRateChange,
+            onMotionPreRollChange = onMotionPreRollChange,
         )
 
         SettingsSection(title = stringResource(R.string.settings_location)) {

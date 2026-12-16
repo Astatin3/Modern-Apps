@@ -68,6 +68,7 @@ private fun CameraViewModel.loadCaptureSettings() {
     ds.getString("camera_motion_fps")?.toIntOrNull()?.takeIf { it > 0 }
         ?.let { motionPhotoFrameRateMutable.value = it }
     loadMotionPhotoSetting()
+    loadMotionPreRollSetting()
     // Physical input device (id+type), not an AudioSource type. A stale
     // or malformed stored value parses to no explicit choice, never crashes.
     ds.getString("camera_audio_input_device")?.let {
@@ -250,6 +251,19 @@ fun CameraViewModel.setVideoCodec(codec: VideoCodec) {
 fun CameraViewModel.setMotionPhotoDuration(duration: MotionPhotoDuration) {
     motionPhotoDurationMutable.value = duration
     viewModelScope.launch { ds.setString("camera_motion_photo", duration.name) }
+}
+
+private fun CameraViewModel.loadMotionPreRollSetting() {
+    motionPreRollMutable.value = ds.getString("camera_motion_pre_roll") == "true"
+}
+
+/**
+ * Stores whether Motion Photo buffers the clip's first half before the press.
+ * Off by default: the pre-roll encoder runs the whole time Motion Photo is on.
+ */
+fun CameraViewModel.setMotionPreRoll(enabled: Boolean) {
+    motionPreRollMutable.value = enabled
+    viewModelScope.launch { ds.setString("camera_motion_pre_roll", enabled.toString()) }
 }
 
 fun CameraViewModel.setAudioInputDevice(selection: AudioInputDeviceSelection) {

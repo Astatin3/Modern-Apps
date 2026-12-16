@@ -27,6 +27,8 @@ import kotlinx.coroutines.withContext
 internal data class MotionPhotoSessionRequest(
     val videoCodec: VideoCodec,
     val videoQuality: dev.astatin3.ma.camera.domain.VideoQualityOption? = null,
+    /** Clip length the session buffers before the press; 0 records from it. */
+    val preRollWindowMs: Int = 0,
 )
 
 /**
@@ -275,6 +277,7 @@ internal class Camera2PreviewSession(
             ultraHdrEnabled = profileIndex < 1,
             motionPhotoPlan = motionPlan,
             motionPhotoEncoderSurface = motionSurface.takeIf { !motionSurfaceDisabled },
+            motionPreRollWindowMs = motionPhotoRequest?.preRollWindowMs ?: 0,
             requestedStillSize = requestedStillSize,
             listener = object : Camera2Session.Listener {
                 override fun onStreaming(previewSize: dev.astatin3.ma.camera.platform.camera2.FrameSize) {

@@ -1,6 +1,7 @@
 package dev.astatin3.ma.camera.platform.camera2
 
 import android.view.Surface
+import com.vayunmathur.library.log.Log
 
 /**
  * Camera2 migration Phase 2: preview session core. Opens a `CameraDevice` on
@@ -67,7 +68,20 @@ class Camera2Session internal constructor(
     internal var motionPhotoEncoderSurface: Surface? = null,
     /** Stored JPEG still size request; null = largest advertised. */
     internal val requestedStillSize: FrameSize? = null,
+    /**
+     * Motion Photo clip length that should be buffered before the press; 0
+     * leaves the take starting at the press. Requires [motionPhotoPlan].
+     */
+    internal val motionPreRollWindowMs: Int = 0,
 ) {
+
+    /**
+     * The idle pre-roll encoder, created once the preview streams. Its drain
+     * keeps the persistent encoder target in the repeating request, so the
+     * viewfinder is untouched by a press and the clip starts before it.
+     */
+    @Volatile internal var motionPreRoll: dev.astatin3.ma.camera.platform.MotionPreRollEncoder? = null
+        private set
 
     /** Session lifecycle notifications; all fire on the executor thread. */
     interface Listener {
@@ -383,6 +397,12 @@ class Camera2Session internal constructor(
      */
     fun startMotionPhotoRecording(onStreaming: () -> Unit, onFailed: (String) -> Unit) {
         val posted = executor.tryExecute {
+            // Pre-roll keeps the encoder target attached between takes, so a
+            // press only has to confirm it is still streaming.
+            if (motionRecordingActive && motionPreRoll?.isRunning == true) {
+                onStreaming()
+                return@tryExecute
+            }
             if (stateMachine.state != SessionState.STREAMING) {
                 onFailed("preview is not streaming")
                 return@tryExecute
@@ -414,6 +434,12 @@ class Camera2Session internal constructor(
      */
     fun stopMotionPhotoRecording(onStopped: () -> Unit) {
         val posted = executor.tryExecute {
+            if (motionPreRoll?.isRunning == true) {
+                // The pre-roll encoder keeps running between takes; its target
+                // stays in the repeating request so the next press is buffered.
+                onStopped()
+                return@tryExecute
+            }
             if (motionRecordingActive) {
                 motionRecordingActive = false
                 if (!issueRepeatingRequest()) {
@@ -696,11 +722,62 @@ class Camera2Session internal constructor(
         previewSurface = null
         motionRecordingActive = false
         motionPhotoRecordingAvailable = false
+        stopMotionPreRoll()
         dispatch(gen, SessionEvent.DEVICE_CLOSED)
         if (stateMachine.state == SessionState.CLOSING) {
             stateMachine.completeTeardown()
         }
         notifyState()
+    }
+
+    /**
+     * Starts buffering the clip before the press when Motion Photo is enabled
+     * with a pre-roll window, the plan allows it and the device has headroom.
+     * Failure is not fatal: the take then starts at the press as before.
+     */
+    private fun startMotionPreRoll() {
+        val plan = motionPhotoPlan ?: return
+        val surface = motionPhotoEncoderSurface ?: return
+        if (motionPreRollWindowMs <= 0 || motionComboDropped || motionPreRoll != null) return
+        if (stateMachine.state != SessionState.STREAMING) return
+        if (!dev.astatin3.ma.camera.platform.MotionPreRollPolicy.buffersBeforePress(motionPreRollWindowMs)) {
+            return
+        }
+        val runtime = Runtime.getRuntime()
+        val available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory()
+        val required =
+            dev.astatin3.ma.camera.platform.MotionPreRollEncoder.estimateBytes(
+                plan,
+                motionPreRollWindowMs,
+            ).toLong()
+        if (!dev.astatin3.ma.camera.platform.MotionPreRollPolicy.hasHeadroom(available, required)) {
+            Log.status(
+                "MotionPreRoll",
+                "not enough free memory for a $motionPreRollWindowMs ms pre-roll " +
+                    "(need $required, have $available)",
+            )
+            return
+        }
+        val encoder =
+            dev.astatin3.ma.camera.platform.MotionPreRollEncoder(
+                surface = surface,
+                plan = plan,
+                windowMs = motionPreRollWindowMs,
+                orientationDegrees = plan.sensorOrientationDegrees,
+            )
+        if (!encoder.start()) return
+        motionPreRoll = encoder
+        motionRecordingActive = true
+        if (!issueRepeatingRequest()) {
+            stopMotionPreRoll()
+        }
+    }
+
+    private fun stopMotionPreRoll() {
+        val encoder = motionPreRoll ?: return
+        motionPreRoll = null
+        motionRecordingActive = false
+        encoder.release()
     }
 
     // -- internals (executor thread only) ------------------------------------
@@ -821,6 +898,7 @@ class Camera2Session internal constructor(
             captureSession = session
             motionPhotoRecordingAvailable = motionPhotoEncoderSurface != null && !motionComboDropped
             issueRepeatingRequest()
+            startMotionPreRoll()
             previewSize?.let { listener?.onStreaming(it) }
         }
 

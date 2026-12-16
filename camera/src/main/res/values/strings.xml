@@ -106,6 +106,7 @@
     <!-- Motion-Photo settings (SettingsPage, issue #712) -->
     <!-- SettingsPage: section header for the motion-photo on/off toggle -->
     <string name="settings_motion_photo">Motion photo</string>
+    <string name="settings_motion_pre_roll">Buffer before the press</string>
     <!-- SettingsPage: summary explaining the motion-photo toggle -->
     <string name="settings_motion_photo_description">Record a short clip instead of a photo</string>
     <!-- SettingsPage: Off entry of the single motion-photo dropdown -->

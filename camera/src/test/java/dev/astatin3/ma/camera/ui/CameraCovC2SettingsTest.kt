@@ -144,8 +144,9 @@ class CameraCovC2SettingsTest {
                 onMotionDurationChange = { duration = it },
             )
         }
-        // One control only: no Motion Photo toggle remains.
-        assertEquals(2, rule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
+        // The clip length stays a dropdown: the only toggles are the two
+        // post-processing switches plus the pre-roll buffer switch.
+        assertEquals(3, rule.onAllNodes(isToggleable()).fetchSemanticsNodes().size)
         // The dropdown offers Off alongside the lengths; picking Off lands.
         rule.onNodeWithText("3 seconds", substring = true).performClick()
         rule.waitForIdle()

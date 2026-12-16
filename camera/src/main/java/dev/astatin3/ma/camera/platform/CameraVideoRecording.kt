@@ -642,6 +642,7 @@ private fun CameraViewModel.startSessionMotionPhoto(
         onFinalized = { outcome -> postSessionMotionPhotoFinalized(recorder, outcome) },
         onDiscarded = { postSessionMotionPhotoDiscarded(recorder) },
         onRetryLegacy = { postSessionMotionPhotoRetry(recorder) },
+        preRoll = session.motionPreRoll,
     )
     state.motionRecorder = recorder
     state.startJob = viewModelScope.launch(Dispatchers.IO) { recorder.start() }
@@ -658,7 +659,11 @@ private fun CameraViewModel.onSessionMotionPhotoStreaming(recorder: SessionMotio
             // The clock starts at the first encoded frame: session setup and
             // encoder latency would otherwise swallow a sub-second window.
             recorder.awaitFirstVideoSample(MOTION_PHOTO_START_TIMEOUT_MILLIS)
-            delay(millis.toLong())
+            // A pre-rolled take already holds the clip's first half, so only
+            // the part after the press still has to be recorded.
+            val remaining =
+                if (recorder.bufferedBeforePress) MotionPreRollPolicy.postRollMs(millis) else millis
+            delay(remaining.toLong())
             if (camera2RecordingState.motionRecorder === recorder) stopCamera2Recording()
         }
     }

@@ -149,6 +149,8 @@ internal class SessionMotionPhotoRecorder(
     private val onFinalized: (VideoRecordingOutcome) -> Unit,
     private val onDiscarded: () -> Unit,
     private val onRetryLegacy: () -> Unit,
+    /** The idle pre-roll encoder, when Motion Photo is buffering before the press. */
+    private val preRoll: MotionPreRollSource? = null,
 ) {
     private val lock = Any()
     private val lifecycle = MotionPhotoTakeLifecycle()
@@ -160,6 +162,15 @@ internal class SessionMotionPhotoRecorder(
         ownership = RecordingSessionOwnership.EXTERNALLY_OWNED,
         persistentInputSurface = inputSurface,
     )
+
+    /** The muxer fed from the pre-roll ring, when this take started buffered. */
+    @Volatile private var preRollTake: MotionPreRollTake? = null
+
+    /**
+     * True when this take begins in the pre-roll ring, so only the part after
+     * the press still has to be recorded.
+     */
+    val bufferedBeforePress: Boolean get() = preRollTake?.bufferedBeforePress == true
 
     /** Completes when the take's first frame is muxed (see [awaitFirstVideoSample]). */
     private val firstVideoSample = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -173,15 +184,23 @@ internal class SessionMotionPhotoRecorder(
      * passes. False means nothing was encoded (the take is then discarded).
      */
     suspend fun awaitFirstVideoSample(timeoutMillis: Long): Boolean =
-        kotlinx.coroutines.withTimeoutOrNull(timeoutMillis) {
-            firstVideoSample.await()
-        } != null
+        preRollTake?.awaitFirstSample(timeoutMillis)
+            ?: (kotlinx.coroutines.withTimeoutOrNull(timeoutMillis) {
+                firstVideoSample.await()
+            } != null)
 
     /** Runs on a background dispatcher. */
     fun start() {
         val proceed = synchronized(lock) { lifecycle.beginStart() }
         if (!proceed) {
             finishDiscarded()
+            return
+        }
+        // Pre-roll: the frames before the press are already encoded, so the
+        // take only opens a muxer on the ring and keeps the same encoder
+        // feeding it. The session's encoder target is already attached.
+        preRoll?.takeOver(outputFile, config.orientationDegrees)?.let { buffered ->
+            startPreRollTake(buffered)
             return
         }
         try {
@@ -223,6 +242,31 @@ internal class SessionMotionPhotoRecorder(
         )
     }
 
+    private fun startPreRollTake(buffered: MotionPreRollTake) {
+        preRollTake = buffered
+        if (synchronized(lock) { lifecycle.stopRequested }) {
+            finishDiscarded()
+            return
+        }
+        session.startMotionPhotoRecording(
+            onStreaming = {
+                val streaming = synchronized(lock) { lifecycle.markStreaming() }
+                if (streaming) {
+                    onStreaming()
+                } else {
+                    finishDiscarded()
+                }
+            },
+            onFailed = { message ->
+                if (synchronized(lock) { lifecycle.stopRequested }) {
+                    finishDiscarded()
+                } else {
+                    finishWithFallback(IllegalStateException(message))
+                }
+            },
+        )
+    }
+
     /** Safe from the main thread at any point; idempotent. */
     fun stop() {
         val action = synchronized(lock) { lifecycle.requestStop() }
@@ -230,9 +274,44 @@ internal class SessionMotionPhotoRecorder(
             MotionPhotoStopAction.CANCEL_START -> finishDiscarded()
             MotionPhotoStopAction.WAIT_FOR_START -> Unit
             MotionPhotoStopAction.STOP_STREAMING ->
-                session.stopMotionPhotoRecording { finalizeStreaming() }
+                if (preRollTake != null) {
+                    finalizePreRollTake()
+                } else {
+                    session.stopMotionPhotoRecording { finalizeStreaming() }
+                }
             MotionPhotoStopAction.NONE -> Unit
         }
+    }
+
+    private fun finalizePreRollTake() {
+        val buffered = preRollTake ?: return
+        Thread({
+            val file = buffered.finish()
+            val validation = file?.let { Camera2VideoRecordingEngine.validateOutput(it) }
+            val error =
+                when {
+                    file == null || validation == null ->
+                        IllegalStateException("pre-roll take wrote no frames")
+                    validation.readable && validation.hasVideoTrack -> null
+                    else ->
+                        IllegalStateException(
+                            "pre-roll clip invalid (tracks=${validation.trackCount} " +
+                                "video=${validation.hasVideoTrack} durationUs=${validation.durationUs})",
+                        )
+                }
+            if (!synchronized(lock) { lifecycle.markFinished() }) return@Thread
+            if (error != null) {
+                outputFile.delete()
+                Log.error("MotionPhoto", "pre-roll motion photo finalize failed", error)
+            } else {
+                Log.status(
+                    "MotionPhoto",
+                    "pre-roll clip samples=${buffered.writtenSamples} " +
+                        "durationUs=${validation?.durationUs}",
+                )
+            }
+            onFinalized(VideoRecordingOutcome(outputFile, error))
+        }, "MotionPhotoPreRollFinalize").start()
     }
 
     private fun finalizeStreaming() {
@@ -276,7 +355,9 @@ internal class SessionMotionPhotoRecorder(
 
     private fun finishWithFallback(error: Exception) {
         if (!synchronized(lock) { lifecycle.markFinished() }) return
+        val buffered = preRollTake
         Thread({
+            buffered?.discard()
             Log.status("MotionPhoto", "in-session recording unavailable, retrying engine path", error)
             runCatching { core.release() }
             outputFile.delete()
@@ -286,8 +367,13 @@ internal class SessionMotionPhotoRecorder(
 
     private fun finishDiscarded() {
         if (!synchronized(lock) { lifecycle.markFinished() }) return
+        val buffered = preRollTake
         Thread({
-            runCatching { core.release() }
+            if (buffered != null) {
+                runCatching { buffered.discard() }
+            } else {
+                runCatching { core.release() }
+            }
             outputFile.delete()
             onDiscarded()
         }, "MotionPhotoDiscard").start()

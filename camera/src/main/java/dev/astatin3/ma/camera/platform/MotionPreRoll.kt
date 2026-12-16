@@ -72,12 +72,23 @@ internal object MotionPreRollPolicy {
     private const val MIN_SPLIT_WINDOW_MS = 2
 
     /** Milliseconds of clip that must exist before the press. */
-    fun preRollMs(windowMs: Int): Int =
-        if (windowMs < MIN_SPLIT_WINDOW_MS) 0 else windowMs / MIN_SPLIT_WINDOW_MS
+    fun preRollMs(windowMs: Int): Int = if (windowMs < MIN_SPLIT_WINDOW_MS) 0 else windowMs / MIN_SPLIT_WINDOW_MS
 
     /** Milliseconds of clip recorded after the press. */
     fun postRollMs(windowMs: Int): Int = windowMs - preRollMs(windowMs)
 
     /** True when the window has something to buffer before the press. */
     fun buffersBeforePress(windowMs: Int): Boolean = preRollMs(windowMs) > 0
+
+    /**
+     * True when [availableBytes] covers [requiredBytes] with the headroom a
+     * live encoder needs. A device without it keeps press-start behaviour
+     * instead of risking an OOM in the middle of the viewfinder.
+     */
+    fun hasHeadroom(
+        availableBytes: Long,
+        requiredBytes: Long,
+    ): Boolean = requiredBytes > 0 && availableBytes >= requiredBytes * HEADROOM_FACTOR
+
+    private const val HEADROOM_FACTOR = 2L
 }
