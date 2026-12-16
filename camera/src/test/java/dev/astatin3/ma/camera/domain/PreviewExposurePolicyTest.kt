@@ -3,6 +3,7 @@ package dev.astatin3.ma.camera.domain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PreviewExposurePolicyTest {
@@ -68,5 +69,24 @@ class PreviewExposurePolicyTest {
     @Test
     fun maxFpsOfNonPositiveExposureIsUnbounded() {
         assertEquals(Double.POSITIVE_INFINITY, PreviewExposurePolicy.maxFps(0L))
+    }
+
+    @Test
+    fun targetFpsRangePinsTheFixedThirtyRange() {
+        val range = PreviewExposurePolicy.targetFpsRange(
+            listOf(10..15, 10..24, 24..24, 10..30, 30..30),
+        )
+        assertEquals(30..30, range)
+    }
+
+    @Test
+    fun targetFpsRangeTakesHighestFixedRangeBelowThirty() {
+        assertEquals(24..24, PreviewExposurePolicy.targetFpsRange(listOf(10..30, 24..24)))
+    }
+
+    @Test
+    fun targetFpsRangeLeavesOpenAndFastRangesUnset() {
+        assertNull(PreviewExposurePolicy.targetFpsRange(listOf(10..30, 60..60)))
+        assertNull(PreviewExposurePolicy.targetFpsRange(emptyList()))
     }
 }

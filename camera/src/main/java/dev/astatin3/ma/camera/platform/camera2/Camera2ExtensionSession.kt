@@ -328,7 +328,9 @@ class Camera2ExtensionSession(
         val session = captureSession ?: return
         val surface = previewSurface ?: return
         if (stateMachine.state != SessionState.STREAMING) return
-        val params = Camera2Controls.resolve(controls, snapshot)
+        // The extension owns the preview exposure time (its captures are long
+        // exposures by design), so the viewfinder frame-rate floor stays off here.
+        val params = Camera2Controls.resolve(controls, snapshot, pinPreviewFrameRate = false)
         runCatching { session.setRepeatingPreview(params, surface) }
             .onFailure { reportError("setRepeatingPreview failed: ${it.message}") }
     }

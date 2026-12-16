@@ -235,6 +235,7 @@ internal fun CaptureRequest.Builder.applyPreviewParams(
     } else {
         set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
     }
+    params.aeTargetFpsRange?.let { set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
     if (params.zoomRatio != null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             set(CaptureRequest.CONTROL_ZOOM_RATIO, params.zoomRatio)

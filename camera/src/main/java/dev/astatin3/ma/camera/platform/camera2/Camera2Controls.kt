@@ -1,7 +1,9 @@
 package dev.astatin3.ma.camera.platform.camera2
 
 import android.hardware.camera2.CameraMetadata
+import android.util.Range
 import dev.astatin3.ma.camera.domain.FlashSetting
+import dev.astatin3.ma.camera.domain.PreviewExposurePolicy
 import kotlin.math.roundToInt
 
 /**
@@ -66,6 +68,11 @@ data class ResolvedRequestParams(
     val noiseReductionMode: Int = android.hardware.camera2.CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
     val edgeMode: Int = android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY,
     val tonemapMode: Int? = android.hardware.camera2.CameraMetadata.TONEMAP_MODE_HIGH_QUALITY,
+    /**
+     * `CONTROL_AE_TARGET_FPS_RANGE` for the live preview (see
+     * [PreviewExposurePolicy.targetFpsRange]); null leaves the HAL default.
+     */
+    val aeTargetFpsRange: Range<Int>? = null,
 )
 
 object Camera2Controls {
@@ -79,6 +86,11 @@ object Camera2Controls {
     fun resolve(
         state: Camera2ControlState,
         snapshot: LensCharacteristicsSnapshot,
+        /**
+         * False for a session whose own policy owns the preview exposure time (the
+         * NIGHT extension), where pinning a frame rate would fight its long exposures.
+         */
+        pinPreviewFrameRate: Boolean = true,
     ): ResolvedRequestParams {
         val zoom = state.zoomRatio.coerceIn(snapshot.minZoomRatio, snapshot.maxZoomRatio)
         val supportsZoomRatio = snapshot.supportsZoomRatioKey
@@ -141,6 +153,13 @@ object Camera2Controls {
                 } else {
                     state.sensitivityIso
                 }
+            } else {
+                null
+            },
+            aeTargetFpsRange = if (pinPreviewFrameRate) {
+                PreviewExposurePolicy.targetFpsRange(
+                    snapshot.aeTargetFpsRanges.map { it.lower..it.upper },
+                )?.let { Range(it.start, it.endInclusive) }
             } else {
                 null
             },

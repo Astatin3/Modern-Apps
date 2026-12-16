@@ -26,6 +26,9 @@ object PreviewExposurePolicy {
     /** Longest exposure the preview stream may run: 1/30s (~30 fps viewfinder). */
     const val PREVIEW_MAX_EXPOSURE_NANOS: Long = 33_333_333L
 
+    /** Frame rate the viewfinder targets, matching [PREVIEW_MAX_EXPOSURE_NANOS]. */
+    const val PREVIEW_TARGET_FPS: Int = 30
+
     /** Preview/still pair derived from one manual exposure; see [split]. */
     data class SplitExposure(
         val previewNanos: Long,
@@ -63,4 +66,25 @@ object PreviewExposurePolicy {
     /** Frame-rate ceiling (fps) a repeating request with [exposureNanos] can run. */
     fun maxFps(exposureNanos: Long): Double =
         if (exposureNanos <= 0L) Double.POSITIVE_INFINITY else 1_000_000_000.0 / exposureNanos
+
+    /**
+     * `CONTROL_AE_TARGET_FPS_RANGE` the live viewfinder asks for: the highest fixed
+     * range the lens advertises at or below [PREVIEW_TARGET_FPS].
+     *
+     * Unset, the HAL's own default range (this device: [10, 30]) lets auto exposure
+     * trade frame rate for exposure time in dim light: the viewfinder then runs at
+     * 24 fps, and at 15 fps as the scene darkens, which reads as stutter while
+     * panning. Pinning the same floor the manual path enforces with
+     * [PREVIEW_MAX_EXPOSURE_NANOS] makes low light cost ISO (grain) instead of frame
+     * rate, on the preview and on the ZSL ring frames it feeds.
+     *
+     * Only *fixed* ranges qualify: a range such as [10, 30] still lets AE fall to
+     * 10 fps. Null when the lens advertises no fixed range at or below
+     * [PREVIEW_TARGET_FPS]; the request then keeps the HAL default instead of
+     * pinning a pair the HAL may not honour.
+     */
+    fun targetFpsRange(available: List<ClosedRange<Int>>): ClosedRange<Int>? =
+        available
+            .filter { it.start == it.endInclusive && it.start <= PREVIEW_TARGET_FPS }
+            .maxByOrNull { it.start }
 }
