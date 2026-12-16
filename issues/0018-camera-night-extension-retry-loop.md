@@ -1,8 +1,8 @@
 # 0018 — Night extension preview retries on every PHOTO entry and always falls back
 
-Status: open
+Status: fixed
 Area: camera
-Commit: —
+Commit: 0c8a0ca39
 
 ## Symptom
 
@@ -29,3 +29,20 @@ tearing down and rebuilding the preview session.
 - Release-build log on a Pixel 8a while switching Photo/Pano/Portrait in low light.
 - `camera/src/main/java/dev/astatin3/ma/camera/ui/Camera2NightPreview.kt` (extension configure +
   fallback path).
+
+## Fix
+
+The latch existed but could never hold: `CameraScreenEffects`' keyed `repeatOnLifecycle` effect
+lists `useCamera2NightPreview` among its keys and its body called `clearCamera2NightFallback()`, so
+setting the latch flipped a key, restarted the effect and cleared the latch in the same frame. The
+night branch then re-composed over a session the lens cannot configure and the regular preview
+stayed unregistered — a permanent black pane, not just latency.
+
+The latch is now cleared only on a lens/mode change and by a `LifecycleEventObserver` on `ON_START`
+(the one honest retry per resume); the keyed effect only tears down transient capture state.
+
+Verified with night forced on (`onLuminance` low-light flag pinned, not part of the change): with
+the clear back in the keyed effect the log shows `latch set` immediately followed by `latch
+cleared`, no `TextureView` and no active camera client; with the fix the latch holds, the regular
+preview binds and camera 0 stays `State: 2` streaming. Without the force, a dim-room launch
+(`Camera2NightPreview: Camera2 NIGHT extension unusable for camera 0`) also streams.

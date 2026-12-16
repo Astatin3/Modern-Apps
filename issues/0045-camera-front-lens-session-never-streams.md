@@ -1,8 +1,8 @@
 # 0045 — The front camera never streams: its session configures and is torn down
 
-Status: open
+Status: fixed
 Area: camera
-Commit: —
+Commit: 0c8a0ca39
 
 ## Symptom
 
@@ -60,3 +60,32 @@ front with the RAW ring excluded (`StreamSelection` / `supportsYuvRingReprocess`
 Photo off (no encoder surface), and check whether the remaining combination streams. If the RAW ring
 is the trigger, the fix likely belongs beside 0022's: only configure a RAW ring when the lens
 actually needs it (and never on the front, whose ring frames are only used by Night-class paths).
+
+## Root cause (found while fixing 0018)
+
+The RAW ring was innocent. The front's five-output configure is unchanged in the fixed build and the
+session streams:
+
+```
+Camera2Session: configure attempt gen=0 reuse=false hw=3 preview=set jpeg=FrameSize(width=4608, height=3456)
+  jpegR=null ring=null raw=FrameSize(width=2328, height=1748)/RAW_SENSOR analysis=FrameSize(width=1280, height=960)
+  motion=set caps=[0, 1, 2, 5, 6, 4, 7, 3]
+Camera2Preview: preview geometry view=1080x1440 stream=1440x1080 sensor=270 display=0 rel=270
+  textureRel=0 textureK=1.0x1.0 textureT=0.0x0.0 displayed=1080.0x1440.0 scale=1.0
+dumpsys media.camera: (Camera ID: 1, ... State: 2 ... Client Package Name: dev.astatin3.ma.camera)
+```
+
+What the earlier evidence actually showed was the NIGHT extension probe, not the preview: in a dim
+room the front (like the back) fails `Camera2NightPreview`'s probe (`extension 4 not in
+supportedExtensions for camera 1`), the probe opens and closes camera 1 for its extension session —
+that is the `close_camera_device: camera id 1` / `isp pipeline not support this stream identity` /
+`disconnectImpl` in the HAL log — and the fallback latch was then cleared in the same frame by
+`CameraScreenEffects` (0018), so the regular preview never re-bound and no client stayed open. The
+pane was black on both lenses in a dim room; the front just made it look lens-specific.
+
+## Fix
+
+Same change as 0018: the night-extension latch is no longer cleared from the effect keyed on the
+preview-branch flags. Verified on the OnePlus 5T release build: flip to the front, the session
+streams (`Camera ID: 1 ... State: 2`, correct `sensor=270` portrait geometry), the night probe falls
+back once, and a shutter press saves a new capture.
