@@ -40,17 +40,31 @@ internal fun Camera2RecordingPreview(
     // configures its session against it); events only fire after
     // attachTo below, by which time the assignment has happened.
     lateinit var bridge: PreviewSurfaceBridge
+    fun pinRecordingStream() {
+        val state = viewModel.camera2RecordingState
+        val size = state.previewStreamSize ?: return
+        // Same treatment as the live preview: pin the recording stream's
+        // buffer and install the centre-crop FILL transform. The recording
+        // stream is the recording tier (e.g. 1920x1080) while the view box is
+        // the mode's box (3:4), so without this the TextureView stretches the
+        // stream to the box and the whole recording viewfinder is squished.
+        bridge.setPreviewStream(
+            size,
+            state.previewSensorOrientationDegrees,
+            state.previewLensFacing,
+        )
+    }
     bridge = remember(viewModel) {
         PreviewSurfaceBridge { event ->
             when (event) {
                 is PreviewSurfaceEvent.Available -> {
-                    viewModel.camera2RecordingState.previewStreamSize?.let { size ->
-                        bridge.setDefaultBufferSize(size.width, size.height)
-                    }
+                    pinRecordingStream()
                     viewModel.registerRecordingPreviewSurface(event.surface)
                 }
-                is PreviewSurfaceEvent.SizeChanged ->
+                is PreviewSurfaceEvent.SizeChanged -> {
+                    pinRecordingStream()
                     viewModel.registerRecordingPreviewSurface(event.surface)
+                }
                 is PreviewSurfaceEvent.Destroyed ->
                     viewModel.registerRecordingPreviewSurface(null)
             }

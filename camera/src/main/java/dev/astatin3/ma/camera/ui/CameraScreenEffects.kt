@@ -279,6 +279,19 @@ internal fun CameraScreenEffects(
     val zslCompatible by viewModel.zslCompatible.collectAsState()
     val zslKey = if (sessionKind == SessionKind.PHOTO) zslCompatible else null
     val bindSettings by viewModel.bindTimeSettings.collectAsState()
+    // Resume is a fresh bind attempt for the NIGHT extension probe: clear the
+    // failure latch once per START so a probe that failed once is retried. This
+    // deliberately does not react to preview-branch flags (see the effect
+    // below); ON_START fires once per start, so a lens that keeps rejecting the
+    // extension latches after that one probe and the regular preview serves.
+    DisposableEffect(lifecycleOwner) {
+        val lifecycle = lifecycleOwner.lifecycle
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) viewModel.clearCamera2NightFallback()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(cameraMode, lensFacing, selectedLens, sessionKind, useNightPreview, useCamera2Preview, useCamera2NightPreview, useCamera2SloMoPreview, zslKey, bindSettings, lifecycleOwner) {
         // Camera2 preview engine (Phase 2, PHOTO, no other outputs yet) owns a
         // camera via Camera2Session directly. SetupPhotoSession() would double-open
@@ -290,11 +303,14 @@ internal fun CameraScreenEffects(
         // extension session) must not bind alongside it.
         if (useCamera2Preview || useCamera2NightPreview || useCamera2SloMoPreview) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                // Resume is a fresh bind attempt: clear the night-extension
-                // latch so a probe that failed once is retried, and tear the
-                // transient capture state down. The preview's own backoff
-                // ladder (in its composable) owns bind retries.
-                viewModel.clearCamera2NightFallback()
+                // Tear the transient capture state down; the preview's own
+                // backoff ladder (in its composable) owns bind retries. The
+                // night-extension latch is NOT cleared here: this effect
+                // restarts whenever a preview-branch flag flips, so a clear
+                // here re-armed the extension preview in the same frame its
+                // probe latched it and a lens without the NIGHT extension
+                // stayed on a black night pane forever (see the resume
+                // observer above for the one honest retry per start).
                 viewModel.teardownSession()
                 // Session-active flags the analyzer/UI effects key on;
                 // the Camera2 composables own the actual sessions.

@@ -221,7 +221,14 @@ import dev.astatin3.ma.camera.platform.camera2.FrameSize
         else -> 3f / 4f
     }
 
-    val mirrorPreview get() = lensFacing == android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT && !mirrorFront
+    /**
+     * Front-lens preview mirroring, following the SAME setting the saved
+     * capture does ([CameraViewModel.mirrorCaptures]): the setting is
+     * "mirror the front camera preview and saved selfies", so an unmirrored
+     * preview over a mirrored selfie (the old `!mirrorFront`) showed the user
+     * the opposite of what the shutter saved.
+     */
+    val mirrorPreview get() = lensFacing == android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT && mirrorFront
 
     /** Front lens with no LED unit: stills flash via the screen instead. */
     val screenFlashAvailable get() = dev.astatin3.ma.camera.domain.FlashModePolicy.usesScreenFlash(

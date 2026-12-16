@@ -163,9 +163,12 @@ class CameraScreenStateTest {
         assertEquals(2f / 3f, state(CameraMode.PORTRAIT, aspectRatio = AspectRatioOption.RATIO_3_2).previewAspectRatio)
     }
 
-    @Test fun mirrorPreviewOnlyForUnmirroredFront() {
-        assertTrue(state(lensFacing = CameraMetadata.LENS_FACING_FRONT, mirrorFront = false).mirrorPreview)
-        assertFalse(state(lensFacing = android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT, mirrorFront = true).mirrorPreview)
+    @Test fun mirrorPreviewFollowsTheSameSettingAsTheCapture() {
+        // The front preview mirrors exactly when the saved selfie does, so the
+        // viewfinder shows what the shutter saves.
+        assertTrue(state(lensFacing = CameraMetadata.LENS_FACING_FRONT, mirrorFront = true).mirrorPreview)
+        assertFalse(state(lensFacing = android.hardware.camera2.CameraMetadata.LENS_FACING_FRONT, mirrorFront = false).mirrorPreview)
+        assertFalse(state(lensFacing = CameraMetadata.LENS_FACING_BACK, mirrorFront = true).mirrorPreview)
         assertFalse(state(lensFacing = CameraMetadata.LENS_FACING_BACK, mirrorFront = false).mirrorPreview)
     }
 

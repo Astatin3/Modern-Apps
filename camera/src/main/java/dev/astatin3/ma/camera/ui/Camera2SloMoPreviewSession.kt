@@ -50,6 +50,10 @@ internal class Camera2SloMoPreviewSession(
     @Volatile
     private var selection: dev.astatin3.ma.camera.platform.camera2.HighSpeedSelection? = null
 
+    /** Characteristics of the lens the current [selection] was planned for. */
+    @Volatile
+    private var previewSnapshot: dev.astatin3.ma.camera.platform.camera2.LensCharacteristicsSnapshot? = null
+
     /** Muxer orientation hint for the next recording, set at record press. */
     @Volatile
     private var orientationDegrees: Int = 0
@@ -82,8 +86,10 @@ internal class Camera2SloMoPreviewSession(
                     lastPreviewSurface = event.surface
                     // Constrained high-speed sessions reject outputs outside
                     // the HFR size list: pin the preview texture's buffers
-                    // to the selection size before configuring.
-                    selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
+                    // to the selection size before configuring, and install
+                    // the centre-crop FILL transform for it (the HFR size is
+                    // fixed, so the 3:4 box would otherwise stretch it).
+                    pinPreviewStream()
                     openOnSurface(event.surface)
                 }
                 is PreviewSurfaceEvent.SizeChanged -> {
@@ -92,7 +98,7 @@ internal class Camera2SloMoPreviewSession(
                     // new size so the stream is re-validated up front.
                     session?.close()
                     surfaceOpen = false
-                    selection?.let { bridge.setDefaultBufferSize(it.size.width, it.size.height) }
+                    pinPreviewStream()
                     openOnSurface(event.surface)
                 }
                 is PreviewSurfaceEvent.Destroyed -> {
@@ -101,6 +107,20 @@ internal class Camera2SloMoPreviewSession(
                 }
             }
         }
+
+    /**
+     * Pins the bridge to the HFR selection size and applies its fill
+     * transform. No-op until the selection and its characteristics exist.
+     */
+    private fun pinPreviewStream() {
+        val live = selection ?: return
+        val snapshot = previewSnapshot ?: return
+        bridge.setPreviewStream(
+            live.size,
+            snapshot.sensorOrientationDegrees,
+            lensFacing ?: snapshot.lensFacing,
+        )
+    }
 
     /**
      * Prepares the encoder surface and opens the current session on
@@ -165,6 +185,7 @@ internal class Camera2SloMoPreviewSession(
                             return@withContext
                         }
                         this@Camera2SloMoPreviewSession.selection = selection
+                        previewSnapshot = facade.snapshot
                         val driver =
                             AndroidCamera2Driver(
                                 manager,

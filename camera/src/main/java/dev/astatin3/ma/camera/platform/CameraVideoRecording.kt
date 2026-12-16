@@ -261,6 +261,8 @@ internal fun CameraViewModel.startRecording(
                 minOf(plan.tier.width, RECORDING_PREVIEW_MAX_WIDTH),
                 minOf(plan.tier.height, RECORDING_PREVIEW_MAX_HEIGHT),
             )
+        state.previewSensorOrientationDegrees = plan.sensorOrientationDegrees
+        state.previewLensFacing = plan.snapshotLensFacing
         state.startJob = null
         startRecordingEngineIfReady()
     }

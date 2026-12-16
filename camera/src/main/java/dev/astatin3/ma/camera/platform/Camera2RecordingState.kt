@@ -47,6 +47,17 @@ internal class Camera2RecordingState {
     /** Buffer size the recording preview texture is pinned to, set at record start. */
     var previewStreamSize: dev.astatin3.ma.camera.platform.camera2.FrameSize? = null
 
+    /**
+     * Sensor orientation of the recording camera, set with [previewStreamSize]:
+     * the recording preview applies the same centre-crop FILL transform the
+     * live preview does, so a recording stream whose aspect differs from the
+     * view box (an FHD 16:9 stream in the 3:4 box) crops instead of stretching.
+     */
+    var previewSensorOrientationDegrees: Int = 0
+
+    /** Lens facing of the recording camera, for that same fill transform. */
+    var previewLensFacing: dev.astatin3.ma.camera.domain.LensFacing? = null
+
     /** Camera id / audio choice of a start waiting for the preview surface. */
     var pendingCameraId: String? = null
     var pendingAudioEnabled: Boolean = true
