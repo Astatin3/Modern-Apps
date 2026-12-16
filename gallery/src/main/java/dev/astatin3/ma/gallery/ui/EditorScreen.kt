@@ -85,8 +85,6 @@ fun EditorScreen(
     onClose: () -> Unit,
     onSaved: (Uri) -> Unit,
     modifier: Modifier = Modifier,
-    autoSharpestKeyFrame: Boolean = false,
-    onAutoSharpestKeyFrameChange: (Boolean) -> Unit = {},
     painterOverride: Painter? = null,
 ) {
     val context = LocalContext.current
@@ -119,23 +117,13 @@ fun EditorScreen(
     // editor starts from, so the tools always have an image to work on.
     val motionItem = item.kind == Kind.MOTION
     // The picked key frame becomes the editor's image; its time is kept for
-    // the saved motion photo's presentation timestamp.
-    var keyFrameMs by remember(item.id) { mutableStateOf<Long?>(null) }
-    var keyFrame by remember(item.id) { mutableStateOf<Bitmap?>(null) }
-    // Auto-pick: only for a motion clip the user has not already framed, and
-    // only when the setting is on; the scan itself stays off the main thread.
-    var autoScanned by remember(item.id) { mutableStateOf(false) }
-    LaunchedEffect(autoSharpestKeyFrame, clip, motionItem, keyFrameMs) {
-        val motion = clip ?: return@LaunchedEffect
-        if (!autoSharpestKeyFrame || !motionItem || autoScanned || keyFrameMs != null) {
-            return@LaunchedEffect
-        }
-        if (motion.durationMs <= 0) return@LaunchedEffect
-        autoScanned = true
-        FrameExtract.sharpestFrameMs(context, motion.uri, motion.durationMs)?.let { best ->
-            keyFrameMs = best
-        }
+    // the saved motion photo's presentation timestamp. A motion clip starts on
+    // the key frame the camera picked at capture (its resolved cover), so the
+    // editor opens on the same frame the grid and viewer show.
+    var keyFrameMs by remember(item.id) {
+        mutableStateOf(if (item.kind == Kind.MOTION) item.coverMs else null)
     }
+    var keyFrame by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(keyFrameMs, clip, motionItem) {
         val motion = clip ?: return@LaunchedEffect
         val position = keyFrameMs ?: if (motionItem) 0L else return@LaunchedEffect
@@ -275,12 +263,7 @@ fun EditorScreen(
                 EditorFrameSheet(
                     clip = motion,
                     selectedMs = keyFrameMs,
-                    autoSharpest = autoSharpestKeyFrame,
-                    onAutoSharpestChange = onAutoSharpestKeyFrameChange,
-                    onSelect = { ms ->
-                        keyFrameMs = ms
-                        frameSheetOpen = false
-                    },
+                    onSelect = { ms -> keyFrameMs = ms },
                     onDismiss = { frameSheetOpen = false },
                 )
             }

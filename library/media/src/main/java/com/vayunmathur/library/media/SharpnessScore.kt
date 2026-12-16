@@ -1,4 +1,4 @@
-package dev.astatin3.ma.gallery.domain
+package com.vayunmathur.library.media
 
 /**
  * Frame sharpness as the variance of the Laplacian.

@@ -11,6 +11,9 @@ enum class Kind { STILL, VIDEO, MOTION, BURST }
  * directories are represented by their directory id, with [frameCount] set and
  * [coverMs] carrying the chosen frame index; structured motion carries the
  * chosen cover time in milliseconds. Both are null when no choice is known.
+ * [keyFrameMs] is the camera's own key-frame choice read from the clip's poster
+ * box (the sharpest frame it picked at capture): a default shown until the user
+ * picks a cover, never a user choice.
  */
 data class GalleryItem(
     val id: String,
@@ -22,4 +25,5 @@ data class GalleryItem(
     val durationMs: Long?,
     val coverMs: Long?,
     val frameCount: Int?,
+    val keyFrameMs: Long? = null,
 )

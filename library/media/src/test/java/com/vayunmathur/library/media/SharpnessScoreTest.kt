@@ -1,6 +1,5 @@
-package dev.astatin3.ma.gallery
+package com.vayunmathur.library.media
 
-import dev.astatin3.ma.gallery.domain.SharpnessScore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

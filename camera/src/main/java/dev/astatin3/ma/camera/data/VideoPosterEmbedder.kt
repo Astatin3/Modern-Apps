@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import com.vayunmathur.library.log.Log
+import com.vayunmathur.library.media.SharpnessScore
 import com.vayunmathur.library.media.VideoPosterTag
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -15,10 +16,13 @@ import kotlin.math.roundToInt
  *
  * The poster is the first sync frame, scaled down (never upscaled) and rotated
  * into its display orientation, then stored in a trailing `uuid` box by
- * [VideoPosterTag]. Appending happens on the staged cache file, so the copy
- * that lands in MediaStore (or a SAF document) already carries it. Extraction
- * is best-effort: a file the retriever cannot read is still saved, just
- * without a poster.
+ * [VideoPosterTag]. A Motion Photo's poster is the clip's sharpest frame — the
+ * key frame, scored at capture time where the camera already holds the clip —
+ * and its time is stored beside the poster so the gallery shows and edits that
+ * frame without scanning the clip again. Appending happens on the staged cache
+ * file, so the copy that lands in MediaStore (or a SAF document) already
+ * carries it. Extraction is best-effort: a file the retriever cannot read is
+ * still saved, just without a poster.
  */
 internal object VideoPosterEmbedder {
 
@@ -32,21 +36,30 @@ internal object VideoPosterEmbedder {
     private const val NO_ROTATION_DEGREES = 0
     private const val FIRST_FRAME_MICROS = 0L
     private const val MIN_SCALE_DIMENSION = 1
+    private const val MICROS_PER_MILLI = 1_000L
+    private const val SCORE_SAMPLES = 8
+    private const val SCORE_MAX_EDGE = 320
+    private const val NO_FRAME_MS = 0L
 
     /** Embeds a poster into [file]; a file that already carries one is left alone. */
     fun embed(file: File, motionPhoto: Boolean = false): Boolean {
         if (!file.isFile) return false
         if (VideoPosterTag.read(file) != null) return true
         return runCatching {
-            val poster = extractPoster(file) ?: return@runCatching false
+            val poster = extractPoster(file, motionPhoto = motionPhoto) ?: return@runCatching false
             val appended = VideoPosterTag.append(
                 file,
                 poster.jpeg,
                 poster.rotationBaked,
                 motionPhoto = motionPhoto,
+                keyFrameMs = poster.keyFrameMs,
             )
             if (appended) {
-                Log.debug(TAG, "Embedded ${poster.jpeg.size}-byte poster in ${file.name}")
+                Log.debug(
+                    TAG,
+                    "Embedded ${poster.jpeg.size}-byte poster in ${file.name} " +
+                        "keyFrameMs=${poster.keyFrameMs}",
+                )
             } else {
                 Log.status(TAG, "Poster append refused for ${file.name}")
             }
@@ -57,7 +70,10 @@ internal object VideoPosterEmbedder {
         }
     }
 
-    private fun extractPoster(file: File): VideoPosterTag.Poster? {
+    private fun extractPoster(
+        file: File,
+        motionPhoto: Boolean,
+    ): VideoPosterTag.Poster? {
         val retriever = MediaMetadataRetriever()
         var frame: Bitmap? = null
         var oriented: Bitmap? = null
@@ -73,15 +89,24 @@ internal object VideoPosterEmbedder {
             )
             val targetWidth = (storedWidth * scale).roundToInt().coerceAtLeast(MIN_SCALE_DIMENSION)
             val targetHeight = (storedHeight * scale).roundToInt().coerceAtLeast(MIN_SCALE_DIMENSION)
+            // A motion photo's key frame is its sharpest frame, picked here at
+            // capture time; a clip whose frames cannot be scored falls back to
+            // its first sync frame with no key-frame time.
+            val sharpestMs = if (motionPhoto) sharpestFrameMs(retriever) else null
+            val positionMs = sharpestMs ?: NO_FRAME_MS
+            val positionMicros = positionMs * MICROS_PER_MILLI
+            val option =
+                if (sharpestMs != null) {
+                    MediaMetadataRetriever.OPTION_CLOSEST
+                } else {
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                }
             val raw = retriever.getScaledFrameAtTime(
-                FIRST_FRAME_MICROS,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                positionMicros,
+                option,
                 targetWidth,
                 targetHeight,
-            ) ?: retriever.getFrameAtTime(
-                FIRST_FRAME_MICROS,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-            ) ?: return null
+            ) ?: retriever.getFrameAtTime(positionMicros, option) ?: return null
             frame = raw
             oriented = if (
                 VideoPosterTag.needsDisplayRotation(
@@ -97,12 +122,53 @@ internal object VideoPosterEmbedder {
                 raw
             }
             val jpeg = encodeJpeg(oriented) ?: return null
-            VideoPosterTag.Poster(jpeg, rotationBaked = true)
+            VideoPosterTag.Poster(
+                jpeg,
+                rotationBaked = true,
+                keyFrameMs = sharpestMs,
+            )
         } finally {
             if (oriented != null && oriented !== frame) oriented.recycle()
             frame?.takeIf { !it.isRecycled }?.recycle()
             runCatching { retriever.release() }
         }
+    }
+
+    /**
+     * Time in ms of the sharpest of [SCORE_SAMPLES] evenly spaced frames, or
+     * null when the clip has no readable duration or no frame scores. Each
+     * frame is decoded at [SCORE_MAX_EDGE], the size the variance of the
+     * Laplacian needs to tell focus apart; ties keep the earliest frame.
+     */
+    private fun sharpestFrameMs(retriever: MediaMetadataRetriever): Long? {
+        val durationMs =
+            retriever.metadataInt(MediaMetadataRetriever.METADATA_KEY_DURATION).toLong()
+        if (durationMs <= 0) return null
+        val last = SCORE_SAMPLES - 1
+        var bestMs: Long? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+        for (index in 0 until SCORE_SAMPLES) {
+            val timeMs = durationMs * index / last
+            val frame = retriever.getScaledFrameAtTime(
+                timeMs * MICROS_PER_MILLI,
+                MediaMetadataRetriever.OPTION_CLOSEST,
+                SCORE_MAX_EDGE,
+                SCORE_MAX_EDGE,
+            ) ?: continue
+            val score =
+                try {
+                    val pixels = IntArray(frame.width * frame.height)
+                    frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
+                    SharpnessScore.varianceOfLaplacian(pixels, frame.width, frame.height)
+                } finally {
+                    frame.recycle()
+                }
+            if (score > bestScore) {
+                bestScore = score
+                bestMs = timeMs
+            }
+        }
+        return bestMs
     }
 
     private fun MediaMetadataRetriever.metadataInt(key: Int): Int =

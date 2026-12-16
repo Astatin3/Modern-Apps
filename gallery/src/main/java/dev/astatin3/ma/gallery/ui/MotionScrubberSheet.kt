@@ -238,8 +238,8 @@ internal fun MotionScrubberSheet(
                         text =
                             stringResource(
                                 R.string.scrubber_time_of,
-                                formatMs(selectionValue),
-                                formatMs(durationMs),
+                                formatClipTime(selectionValue),
+                                formatClipTime(durationMs),
                             ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -299,11 +299,6 @@ private fun thumbTime(
 ): Float {
     if (count <= 1 || durationMs <= 0) return 0f
     return (durationMs.toFloat() * index / (count - 1))
-}
-
-private fun formatMs(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0)
-    return "${totalSeconds / 60}:${(totalSeconds % 60).toString().padStart(2, '0')}"
 }
 
 private const val THUMB_COUNT = 16

@@ -150,7 +150,6 @@ private fun rememberViewBackStack(
 private class GalleryNav(
     private val snapshotState: State<GallerySnapshot?>,
     private val groupingState: State<Grouping>,
-    private val autoSharpestState: State<Boolean>,
     private val favoritesState: State<Set<String>>,
     private val treeUrisState: State<Set<String>>,
     val viewTargetId: String?,
@@ -167,9 +166,6 @@ private class GalleryNav(
 
     val grouping: Grouping
         get() = groupingState.value
-
-    val autoSharpestKeyFrame: Boolean
-        get() = autoSharpestState.value
 
     val favorites: Set<String>
         get() = favoritesState.value
@@ -191,7 +187,6 @@ fun Navigation(viewRequest: ViewMediaRequest? = null) {
 
     val snapshotState = roots.snapshots.collectAsState(initial = null)
     val groupingState = prefs.grouping.collectAsState(initial = Grouping.ALL)
-    val autoSharpestState = prefs.autoSharpestKeyFrame.collectAsState(initial = false)
     val favoritesState = prefs.favorites.collectAsState(initial = emptySet())
     val treeUrisState = prefs.treeUris.collectAsState(initial = emptySet<String>())
     val (viewTargetId, backStack) = rememberViewBackStack(viewRequest, snapshotState)
@@ -202,7 +197,6 @@ fun Navigation(viewRequest: ViewMediaRequest? = null) {
         GalleryNav(
             snapshotState = snapshotState,
             groupingState = groupingState,
-            autoSharpestState = autoSharpestState,
             favoritesState = favoritesState,
             treeUrisState = treeUrisState,
             viewTargetId = viewTargetId,
@@ -414,10 +408,6 @@ private fun EntryProviderScope<Route>.viewerEntries(
         } else {
             EditorScreen(
                 item = item,
-                autoSharpestKeyFrame = nav.autoSharpestKeyFrame,
-                onAutoSharpestKeyFrameChange = { enabled ->
-                    nav.scope.launch { nav.prefs.setAutoSharpestKeyFrame(enabled) }
-                },
                 onClose = { nav.backStack.pop() },
                 onSaved = {
                     messenger.show(context.getString(R.string.editor_saved))

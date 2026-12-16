@@ -11,9 +11,8 @@ import kotlinx.coroutines.flow.map
  * The app's single preferences owner.
  *
  * Stores the persisted SAF tree grants, the grid density, the timeline
- * grouping, favorites and the auto sharpest key-frame switch. Corrupt
- * preference storage reads as the documented defaults: no granted trees, a
- * four-column grid, [Grouping.ALL] and auto key-frame picking off.
+ * grouping and favorites. Corrupt preference storage reads as the documented
+ * defaults: no granted trees, a four-column grid and [Grouping.ALL].
  */
 class GalleryPrefs private constructor(
     private val prefs: DataStoreUtils,
@@ -35,16 +34,6 @@ class GalleryPrefs private constructor(
             .stringFlow(KEY_GROUPING)
             .map { groupingOf(it) }
             .catch { emit(Grouping.ALL) }
-
-    /**
-     * Whether opening the editor on a motion clip preselects its sharpest
-     * frame; defaults to false, the manual key-frame picker is always there.
-     */
-    val autoSharpestKeyFrame: Flow<Boolean> =
-        prefs
-            .longFlow(KEY_AUTO_SHARPEST, if (DEFAULT_AUTO_SHARPEST) 1L else 0L)
-            .map { it != 0L }
-            .catch { emit(DEFAULT_AUTO_SHARPEST) }
 
     /** Document ids the user marked as favorites. */
     val favorites: Flow<Set<String>> =
@@ -74,11 +63,6 @@ class GalleryPrefs private constructor(
         prefs.setString(KEY_GROUPING, grouping.name)
     }
 
-    /** Persists the auto sharpest key-frame preference. */
-    suspend fun setAutoSharpestKeyFrame(enabled: Boolean) {
-        prefs.setLong(KEY_AUTO_SHARPEST, if (enabled) 1L else 0L)
-    }
-
     /** Adds or removes [id] from the favorite set. */
     suspend fun setFavorite(
         id: String,
@@ -97,8 +81,6 @@ class GalleryPrefs private constructor(
         private const val KEY_GRID_DENSITY = "gallery_grid_density"
         private const val KEY_GROUPING = "gallery_grouping"
         private const val KEY_FAVORITES = "gallery_favorites"
-        private const val KEY_AUTO_SHARPEST = "gallery_auto_sharpest_key_frame"
-        private const val DEFAULT_AUTO_SHARPEST = false
 
         private const val DEFAULT_GRID_DENSITY = 4
         private const val MIN_GRID_DENSITY = 1

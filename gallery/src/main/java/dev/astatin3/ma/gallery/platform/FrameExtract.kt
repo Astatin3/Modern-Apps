@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
-import dev.astatin3.ma.gallery.domain.SharpnessScore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -68,6 +67,50 @@ object FrameExtract {
                     positionMs.coerceAtLeast(0L) * MICROS_PER_MILLI,
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                 )
+            }
+        }
+
+    /**
+     * One frame at [positionMs], scaled down to fit [maxEdge] on its longest
+     * side: the key-frame slider's preview, which decodes on every drag tick.
+     * Unlike [frameAt] it never decodes the full frame when the retriever can
+     * scale it.
+     */
+    suspend fun scaledFrameAt(
+        context: Context,
+        uri: Uri,
+        positionMs: Long,
+        maxEdge: Int,
+    ): Bitmap? =
+        withContext(Dispatchers.IO) {
+            if (maxEdge <= 0) return@withContext null
+            val micros = positionMs.coerceAtLeast(0L) * MICROS_PER_MILLI
+            withRetriever(context, uri) { retriever ->
+                val scaled =
+                    retriever.getScaledFrameAtTime(
+                        micros,
+                        MediaMetadataRetriever.OPTION_CLOSEST,
+                        maxEdge,
+                        maxEdge,
+                    )
+                if (scaled != null) return@withRetriever scaled
+                val frame =
+                    retriever.getFrameAtTime(
+                        micros,
+                        MediaMetadataRetriever.OPTION_CLOSEST,
+                    ) ?: return@withRetriever null
+                val longest = maxOf(frame.width, frame.height)
+                if (longest <= maxEdge) return@withRetriever frame
+                val scale = maxEdge.toFloat() / longest
+                val out =
+                    Bitmap.createScaledBitmap(
+                        frame,
+                        (frame.width * scale).toInt().coerceAtLeast(1),
+                        (frame.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                if (out !== frame) frame.recycle()
+                out
             }
         }
 
@@ -137,62 +180,6 @@ object FrameExtract {
         return out
     }
 
-    /**
-     * Time of the sharpest frame in [uri], or null when no frame decodes.
-     *
-     * [count] evenly spaced frames are decoded at [SCORE_WIDTH], the size the
-     * variance of the Laplacian needs to tell focus apart, and scored with
-     * [SharpnessScore]. Ties keep the earliest frame. On demand only: this is
-     * a full decode pass and never runs for a clip the user did not ask about.
-     */
-    suspend fun sharpestFrameMs(
-        context: Context,
-        uri: Uri,
-        durationMs: Long,
-        count: Int = SCORE_SAMPLES,
-    ): Long? =
-        withContext(Dispatchers.IO) {
-            if (durationMs <= 0 || count <= 0) return@withContext null
-            val last = (count - 1).coerceAtLeast(1)
-            val gate = Semaphore(THUMB_PARALLELISM)
-            val scored =
-                coroutineScope {
-                    (0 until count)
-                        .map { index ->
-                            async {
-                                gate.withPermit {
-                                    val timeMs = durationMs * index / last
-                                    withRetriever(context, uri) { retriever ->
-                                        scoreAt(retriever, timeMs)?.let { score -> timeMs to score }
-                                    }
-                                }
-                            }
-                        }.awaitAll()
-                }.filterNotNull()
-            scored.maxByOrNull { it.second }?.first
-        }
-
-    /** Variance of the Laplacian of the frame at [timeMs], decoded small. */
-    private fun scoreAt(
-        retriever: MediaMetadataRetriever,
-        timeMs: Long,
-    ): Double? {
-        val frame =
-            retriever.getScaledFrameAtTime(
-                timeMs * MICROS_PER_MILLI,
-                MediaMetadataRetriever.OPTION_CLOSEST,
-                SCORE_WIDTH,
-                SCORE_WIDTH,
-            ) ?: return null
-        return try {
-            val pixels = IntArray(frame.width * frame.height)
-            frame.getPixels(pixels, 0, frame.width, 0, 0, frame.width, frame.height)
-            SharpnessScore.varianceOfLaplacian(pixels, frame.width, frame.height)
-        } finally {
-            frame.recycle()
-        }
-    }
-
     private inline fun <T> withRetriever(
         context: Context,
         uri: Uri,
@@ -215,10 +202,4 @@ object FrameExtract {
     private const val THUMB_WIDTH = 160
     private const val THUMB_HEIGHT = 160
     private const val MICROS_PER_MILLI = 1000L
-
-    /** Frames sampled for [sharpestFrameMs]; enough to find a steady take's best. */
-    private const val SCORE_SAMPLES = 8
-
-    /** Longest side of a frame decoded for sharpness scoring. */
-    private const val SCORE_WIDTH = 320
 }

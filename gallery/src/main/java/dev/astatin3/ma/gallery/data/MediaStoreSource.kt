@@ -100,16 +100,21 @@ object MediaStoreSource {
         val video = cursor.getInt(columns.type) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
         val id = cursor.getLong(columns.id).toString()
         // A motion take is a plain MP4 tagged by the camera; the row alone
-        // cannot tell it from a video, so read the tag.
-        val motion =
-            video &&
-                MotionClipTag.isMotionPhoto(
+        // cannot tell it from a video, so read the tag. The same box carries
+        // the key frame the camera picked at capture.
+        val poster =
+            if (video) {
+                MotionClipTag.poster(
                     context,
                     ContentUris.withAppendedId(
                         MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
                         id.toLong(),
                     ),
                 )
+            } else {
+                null
+            }
+        val motion = poster?.motionPhoto == true
         val dateTakenMs =
             cursor.getLong(columns.taken).takeIf { it > 0 }
                 ?: (cursor.getLong(columns.modified) * MILLIS_PER_SECOND)
@@ -129,6 +134,7 @@ object MediaStoreSource {
             durationMs = cursor.getLong(columns.duration).takeIf { video && !motion && it > 0 },
             coverMs = null,
             frameCount = null,
+            keyFrameMs = poster?.keyFrameMs,
         )
     }
 

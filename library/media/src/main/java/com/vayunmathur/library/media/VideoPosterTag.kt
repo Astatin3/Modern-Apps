@@ -18,12 +18,17 @@ import kotlin.math.abs
  * ```
  * u32  size        total box size, including this header
  * u32  type        'uuid' (0x75756964)
- * 16   usertype    BOX_UUID
- * u8   version     1
+ * 16   usertype    BOX_UUID (generation 1) or BOX_UUID_KEYFRAME (generation 2)
+ * u8   version     1 for generation 1, 2 for generation 2
  * u8   flags       bit 0: the JPEG is already display-oriented
+ *                  bit 1: the clip is a Motion Photo payload
  * u32  jpegLength  payload length
+ * i64  keyFrameMs  generation 2 only: the clip time the JPEG was taken from
  * ...  jpeg        JPEG bytes
  * ```
+ * Generation 2 (the key-frame layout) is only written when a key-frame time is
+ * known and carries its own usertype, so a reader of generation 1 ignores it
+ * rather than misreading the JPEG; both generations are read here.
  *
  * The reader trusts only a box that ends exactly at EOF and whose declared
  * size matches the payload; a truncated write, a foreign trailer or garbage
@@ -51,9 +56,11 @@ object VideoPosterTag {
         val jpeg: ByteArray,
         val rotationBaked: Boolean,
         val motionPhoto: Boolean = false,
+        val keyFrameMs: Long? = null,
     )
 
     private const val BOX_VERSION = 1
+    private const val BOX_VERSION_KEYFRAME = 2
     private const val FLAG_ROTATION_BAKED = 0x01
     private const val FLAG_MOTION_PHOTO = 0x02
     private const val BOX_TYPE_UUID = 0x75756964 // 'uuid'
@@ -63,8 +70,12 @@ object VideoPosterTag {
     private const val BOX_HEADER_BYTES = SIZE_FIELD_BYTES + TYPE_FIELD_BYTES + BOX_UUID_LENGTH
     private const val PAYLOAD_HEADER_BYTES = 1 + 1 + 4
     private const val FIXED_BYTES = BOX_HEADER_BYTES + PAYLOAD_HEADER_BYTES
-    private const val MAX_BOX_BYTES = FIXED_BYTES + MAX_POSTER_BYTES
+    private const val KEYFRAME_FIELD_BYTES = 8
+    private const val FIXED_BYTES_KEYFRAME = FIXED_BYTES + KEYFRAME_FIELD_BYTES
+    private const val MAX_BOX_BYTES = FIXED_BYTES_KEYFRAME + MAX_POSTER_BYTES
     private const val MIN_BOX_BYTES = FIXED_BYTES + 1
+    private const val SHIFT_32 = 32
+    private const val U32_MASK = 0xFFFFFFFFL
 
     private const val BOX_SIZE_OFFSET = 0
     private const val BOX_TYPE_OFFSET = BOX_SIZE_OFFSET + SIZE_FIELD_BYTES
@@ -93,6 +104,15 @@ object VideoPosterTag {
     private val BOX_UUID = byteArrayOf(
         0x4D, 0x41, 0x56, 0x50, 0x4F, 0x53, 0x54, 0x45,
         0x52, 0x54, 0x41, 0x47, 0x00, 0x00, 0x00, 0x01,
+    )
+
+    /**
+     * Generation 2 usertype: same "MAVPOSTER" prefix with a "KEY" marker and a
+     * generation-2 suffix, so the two layouts never alias.
+     */
+    private val BOX_UUID_KEYFRAME = byteArrayOf(
+        0x4D, 0x41, 0x56, 0x50, 0x4F, 0x53, 0x54, 0x45,
+        0x52, 0x4B, 0x45, 0x59, 0x00, 0x00, 0x00, 0x02,
     )
 
     /**
@@ -135,8 +155,9 @@ object VideoPosterTag {
         jpeg: ByteArray,
         rotationBaked: Boolean,
         motionPhoto: Boolean = false,
+        keyFrameMs: Long? = null,
     ): Boolean {
-        val box = boxBytes(jpeg, rotationBaked, motionPhoto) ?: return false
+        val box = boxBytes(jpeg, rotationBaked, motionPhoto, keyFrameMs) ?: return false
         if (!file.isFile) return false
         var originalLength = -1L
         return runCatching {
@@ -163,8 +184,9 @@ object VideoPosterTag {
         jpeg: ByteArray,
         rotationBaked: Boolean,
         motionPhoto: Boolean = false,
+        keyFrameMs: Long? = null,
     ): Boolean {
-        val box = boxBytes(jpeg, rotationBaked, motionPhoto) ?: return false
+        val box = boxBytes(jpeg, rotationBaked, motionPhoto, keyFrameMs) ?: return false
         val originalLength = runCatching { channel.size() }.getOrElse { return false }
         return runCatching {
             channel.position(originalLength)
@@ -228,24 +250,37 @@ object VideoPosterTag {
 
     private fun parseTrailingBox(tail: ByteArray): Poster? {
         for (uuidStart in tail.size - BOX_UUID_LENGTH downTo BOX_UUID_OFFSET) {
-            if (!matchesBoxUuid(tail, uuidStart)) continue
+            val keyFrameLayout = matchesBoxUuid(tail, uuidStart, BOX_UUID_KEYFRAME)
+            if (!keyFrameLayout && !matchesBoxUuid(tail, uuidStart, BOX_UUID)) continue
             if (readU32(tail, uuidStart - TYPE_FIELD_BYTES) != BOX_TYPE_UUID) continue
             val boxStart = uuidStart - BOX_UUID_OFFSET
             val boxSize = readU32(tail, boxStart)
-            if (boxSize < MIN_BOX_BYTES || boxSize > MAX_BOX_BYTES) continue
+            val fixed = if (keyFrameLayout) FIXED_BYTES_KEYFRAME else FIXED_BYTES
+            if (boxSize < fixed + 1 || boxSize > MAX_BOX_BYTES) continue
             if (boxStart + boxSize != tail.size) continue
             val payload = uuidStart + BOX_UUID_LENGTH
-            if ((tail[payload].toInt() and BYTE_MASK) != BOX_VERSION) continue
+            val version = tail[payload].toInt() and BYTE_MASK
+            val expectedVersion = if (keyFrameLayout) BOX_VERSION_KEYFRAME else BOX_VERSION
+            if (version != expectedVersion) continue
             val flags = tail[payload + 1].toInt() and BYTE_MASK
             val jpegLength = readU32(tail, payload + 2)
             if (jpegLength <= 0 || jpegLength > MAX_POSTER_BYTES) continue
-            if (FIXED_BYTES + jpegLength != boxSize) continue
-            val jpegStart = payload + PAYLOAD_HEADER_BYTES
+            if (fixed + jpegLength != boxSize) continue
+            val keyFrameMs =
+                if (keyFrameLayout) {
+                    readU64(tail, payload + PAYLOAD_HEADER_BYTES)
+                } else {
+                    null
+                }
+            val jpegStart =
+                payload + PAYLOAD_HEADER_BYTES +
+                    if (keyFrameLayout) KEYFRAME_FIELD_BYTES else 0
             if (!isJpeg(tail, jpegStart)) continue
             return Poster(
                 jpeg = tail.copyOfRange(jpegStart, jpegStart + jpegLength),
                 rotationBaked = flags and FLAG_ROTATION_BAKED != 0,
                 motionPhoto = flags and FLAG_MOTION_PHOTO != 0,
+                keyFrameMs = keyFrameMs,
             )
         }
         return null
@@ -255,25 +290,33 @@ object VideoPosterTag {
         jpeg: ByteArray,
         rotationBaked: Boolean,
         motionPhoto: Boolean,
+        keyFrameMs: Long?,
     ): ByteArray? {
         if (jpeg.isEmpty() || jpeg.size > MAX_POSTER_BYTES) return null
-        val box = ByteArray(FIXED_BYTES + jpeg.size)
+        val keyFrameLayout = keyFrameMs != null
+        val fixed = if (keyFrameLayout) FIXED_BYTES_KEYFRAME else FIXED_BYTES
+        val box = ByteArray(fixed + jpeg.size)
         writeU32(box, BOX_SIZE_OFFSET, box.size)
         writeU32(box, BOX_TYPE_OFFSET, BOX_TYPE_UUID)
-        BOX_UUID.copyInto(box, BOX_UUID_OFFSET)
-        box[BOX_HEADER_BYTES] = BOX_VERSION.toByte()
+        (if (keyFrameLayout) BOX_UUID_KEYFRAME else BOX_UUID).copyInto(box, BOX_UUID_OFFSET)
+        box[BOX_HEADER_BYTES] = (if (keyFrameLayout) BOX_VERSION_KEYFRAME else BOX_VERSION).toByte()
         box[BOX_FLAGS_OFFSET] = (
             (if (rotationBaked) FLAG_ROTATION_BAKED else 0) or
                 (if (motionPhoto) FLAG_MOTION_PHOTO else 0)
             ).toByte()
         writeU32(box, BOX_LENGTH_OFFSET, jpeg.size)
-        jpeg.copyInto(box, FIXED_BYTES)
+        if (keyFrameMs != null) writeU64(box, FIXED_BYTES, keyFrameMs)
+        jpeg.copyInto(box, fixed)
         return box
     }
 
-    private fun matchesBoxUuid(bytes: ByteArray, offset: Int): Boolean {
-        for (i in BOX_UUID.indices) {
-            if (bytes[offset + i] != BOX_UUID[i]) return false
+    private fun matchesBoxUuid(
+        bytes: ByteArray,
+        offset: Int,
+        uuid: ByteArray,
+    ): Boolean {
+        for (i in uuid.indices) {
+            if (bytes[offset + i] != uuid[i]) return false
         }
         return true
     }
@@ -295,6 +338,15 @@ object VideoPosterTag {
         bytes[offset + 1] = (value ushr SHIFT_16).toByte()
         bytes[offset + BYTE_OFFSET_2] = (value ushr SHIFT_8).toByte()
         bytes[offset + BYTE_OFFSET_3] = value.toByte()
+    }
+
+    private fun readU64(bytes: ByteArray, offset: Int): Long =
+        (readU32(bytes, offset).toLong() shl SHIFT_32) or
+            (readU32(bytes, offset + SIZE_FIELD_BYTES).toLong() and U32_MASK)
+
+    private fun writeU64(bytes: ByteArray, offset: Int, value: Long) {
+        writeU32(bytes, offset, (value ushr SHIFT_32).toInt())
+        writeU32(bytes, offset + SIZE_FIELD_BYTES, value.toInt())
     }
 
     private fun truncateFile(file: File, originalLength: Long) {

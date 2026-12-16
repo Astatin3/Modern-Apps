@@ -156,6 +156,44 @@ class VideoPosterTagTest {
         }
     }
 
+    @Test
+    fun `a key frame time round-trips in its own layout`() {
+        tempVideo().withCleanup { file ->
+            assertTrue(
+                VideoPosterTag.append(
+                    file,
+                    jpeg,
+                    rotationBaked = true,
+                    motionPhoto = true,
+                    keyFrameMs = KEY_FRAME_MS,
+                ),
+            )
+            val poster = VideoPosterTag.read(file)!!
+            assertEquals(jpeg.toList(), poster.jpeg.toList())
+            assertEquals(KEY_FRAME_MS, poster.keyFrameMs)
+            assertTrue(poster.rotationBaked)
+            assertTrue(poster.motionPhoto)
+            assertEquals(MOVIE_PREFIX.size + BOX_OVERHEAD_KEYFRAME + jpeg.size, file.length().toInt())
+        }
+    }
+
+    @Test
+    fun `a zero key frame time is a value, not an absent one`() {
+        tempVideo().withCleanup { file ->
+            assertTrue(VideoPosterTag.append(file, jpeg, rotationBaked = true, keyFrameMs = 0L))
+            assertEquals(0L, VideoPosterTag.read(file)?.keyFrameMs)
+        }
+    }
+
+    @Test
+    fun `a generation 1 box has no key frame time`() {
+        tempVideo().withCleanup { file ->
+            assertTrue(VideoPosterTag.append(file, jpeg, rotationBaked = true))
+            assertNull(VideoPosterTag.read(file)?.keyFrameMs)
+            assertEquals(MOVIE_PREFIX.size + BOX_OVERHEAD + jpeg.size, file.length().toInt())
+        }
+    }
+
     private companion object {
         /** Opaque movie bytes: the codec never parses anything before the box. */
         val MOVIE_PREFIX = byteArrayOf(
@@ -165,6 +203,8 @@ class VideoPosterTagTest {
         )
 
         const val BOX_OVERHEAD = 30
+        const val BOX_OVERHEAD_KEYFRAME = BOX_OVERHEAD + 8
+        const val KEY_FRAME_MS = 1_500L
         const val TYPE_OFFSET = 4
         const val UUID_OFFSET = 8
         const val JPEG_LENGTH_OFFSET = 26

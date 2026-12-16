@@ -4,16 +4,18 @@ package dev.astatin3.ma.gallery.domain
  * Chooses the cover position (ms) for [item].
  *
  * Priority is sidecar, then the app database, then the value discovered with
- * the item, then 0. The result is clamped into `0..durationMs` when the
- * duration is known; otherwise only negatives are dropped, so a stored cover
- * survives snapshot discovery before the clip has been probed.
+ * the item, then the camera's key frame from the file
+ * ([GalleryItem.keyFrameMs]), then 0 — a user choice always beats the camera's
+ * default. The result is clamped into `0..durationMs` when the duration is
+ * known; otherwise only negatives are dropped, so a stored cover survives
+ * snapshot discovery before the clip has been probed.
  */
 fun coverMs(
     item: GalleryItem,
     sidecarCover: Long?,
     dbCover: Long?,
 ): Long {
-    val chosen = sidecarCover ?: dbCover ?: item.coverMs ?: 0L
+    val chosen = sidecarCover ?: dbCover ?: item.coverMs ?: item.keyFrameMs ?: 0L
     val duration = item.durationMs
     return if (duration != null) chosen.coerceIn(0L, duration) else chosen.coerceAtLeast(0L)
 }

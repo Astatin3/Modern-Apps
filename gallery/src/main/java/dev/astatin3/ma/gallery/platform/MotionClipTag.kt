@@ -82,14 +82,19 @@ object MotionClipTag {
                 } ?: 0L
         }.getOrDefault(0L)
 
-    fun isMotionPhoto(
+    /**
+     * The clip's trailing poster box, or null when the file has none. One read
+     * answers both questions the scan needs: whether the clip is a Motion Photo
+     * payload and which key frame the camera picked at capture.
+     */
+    fun poster(
         resolver: ContentResolver,
         uri: Uri,
-    ): Boolean =
+    ): VideoPosterTag.Poster? =
         runCatching {
-            val descriptor = resolver.openFileDescriptor(uri, "r") ?: return@runCatching false
+            val descriptor = resolver.openFileDescriptor(uri, "r") ?: return@runCatching null
             FileInputStream(descriptor.fileDescriptor).use { stream ->
-                stream.channel.use { channel -> VideoPosterTag.read(channel)?.motionPhoto == true }
+                stream.channel.use { channel -> VideoPosterTag.read(channel) }
             }
-        }.getOrDefault(false)
+        }.getOrNull()
 }
