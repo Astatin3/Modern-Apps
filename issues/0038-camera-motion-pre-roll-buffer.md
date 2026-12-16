@@ -1,8 +1,8 @@
 # 0038 — Motion photo never starts before the press: no pre-roll buffer
 
-Status: open
+Status: fixed
 Area: camera
-Commit: —
+Commit: a9e8fa3c9
 
 ## Symptom
 
