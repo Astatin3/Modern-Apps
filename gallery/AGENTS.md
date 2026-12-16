@@ -13,10 +13,10 @@ _Install: ./install gallery (dev by default)._
 ## Overview
 **Purpose:** An offline gallery for the user's own photos and videos, with motion photos and bursts kept as single items and optional sidecar metadata written next to the files.
 **Key features:**
-- Library, folder and search tabs over local media, with All/Months/Years grouping; every media grid fills right-to-left (the first cell of a row at the right, the next to its left) with oldest first, so the newest item sits bottom-left and the grid opens already scrolled there
+- Library, folder and search tabs over local media, with All/Months/Years grouping; the three-column grid runs oldest first, so the newest item sits bottom-right and the grid opens already scrolled there
 - Filesystem folders, SAF source folders granted through a system folder picker, and manual user folders (create, rename, delete, add/remove items)
 - Structured motion photos (`.mp4` + `.json`) and burst folders read as one item, with classic XMP motion photos still supported
-- Full-screen pager viewer with zoom and iOS-style chrome (info, share, favorite, delete); motion photos show their still with a LIVE pill and never play in the viewer — a clip-file motion photo paints its own key frame instead of a still
+- Full-screen pager viewer with zoom and iOS-style chrome (info, share, favorite, delete); pages run oldest to newest left to right, so the newest item is the right edge and paging left reaches older items; motion photos show their still with a LIVE pill and never play in the viewer — a clip-file motion photo paints its own key frame instead of a still
 - Frame scrubber bottom sheet for bursts: pick a cover frame or save one to `DCIM/Gallery frames/`
 - Lossless video editor for videos (viewer overflow → Edit): quarter-turn rotation and a trim range, saved as a new MP4 in `DCIM/Gallery edits/`; neither tool re-encodes
 - Motion key-frame sheet is one timeline slider over the clip: the frame at the slider's position previews above it and becomes the edit's still when the drag ends (or the sheet is closed). A frame decode costs a few hundred milliseconds, so the sheet prefetches an eight-frame sample strip when it opens and a drag repaints from it (a cache read); the exact frame at the thumb replaces the sample once the thumb rests, and a clip short enough for the strip to be denser than one video frame needs no extra decode. The camera already picked the clip's sharpest frame at capture, so the editor opens on it (`GalleryItem.keyFrameMs`, carried in the poster box) and no frame scoring happens in the gallery
@@ -95,8 +95,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/domain/EditAdjustments.kt — pure edit model (turns, flips, normalized crop, brightness/contrast/saturation ranges) with identity + clamping helpers
 ### ui/ — tab shell, grids, folders and dialogs
 - dev/astatin3/ma/gallery/ui/GalleryTabsScreen.kt — tab state, title/search/FAB/bottom bar, content switch
-- dev/astatin3/ma/gallery/ui/LibraryScreen.kt — grouped three-column grid, oldest first, opening scrolled to the newest (bottom-left) + All/Months/Years control
-- dev/astatin3/ma/gallery/ui/RtlMediaGrid.kt — the three-column `RtlMediaGrid` all media grids use: right-to-left placement with each item's own content kept left-to-right via `LtrContent`
+- dev/astatin3/ma/gallery/ui/LibraryScreen.kt — grouped three-column grid, oldest first, opening scrolled to the newest (bottom-right) + All/Months/Years control
 - dev/astatin3/ma/gallery/ui/LibrarySectionHeader.kt — day/month/year headings (Today/Yesterday)
 - dev/astatin3/ma/gallery/ui/MediaGridCell.kt — square cell, duration/LIVE pills, picker checkbox
 - dev/astatin3/ma/gallery/ui/MediaThumbnail.kt — default `AsyncImage` cover
@@ -105,7 +104,7 @@ _Install: ./install gallery (dev by default)._
 - dev/astatin3/ma/gallery/ui/FolderDetailScreen.kt — day-grouped folder items, optional add/remove
 - dev/astatin3/ma/gallery/ui/PickItemsScreen.kt — checkbox picker over the library
 - dev/astatin3/ma/gallery/ui/SearchScreen.kt — name/folder/date search results
-- dev/astatin3/ma/gallery/ui/ViewerScreen.kt — pager host, settled-page motion probe/burst frame resolution, chrome and scrubber state
+- dev/astatin3/ma/gallery/ui/ViewerScreen.kt — pager host (oldest-to-newest left to right, newest at the right edge), settled-page motion probe/burst frame resolution, chrome and scrubber state
 - dev/astatin3/ma/gallery/ui/ViewerPage.kt — one page: still/model painter seam, zoom, LIVE/duration pills, video playback
 - dev/astatin3/ma/gallery/ui/ViewerChrome.kt — overlay back/date/overflow and share/favorite/info/delete bars
 - dev/astatin3/ma/gallery/ui/EditorScreen.kt — editor screen: downscaled live preview, key-frame pick, full-res JPEG save, control bar wiring

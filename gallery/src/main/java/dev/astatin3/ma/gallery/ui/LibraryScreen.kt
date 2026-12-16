@@ -1,11 +1,15 @@
 package dev.astatin3.ma.gallery.ui
 
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,10 +35,9 @@ import dev.astatin3.ma.gallery.domain.sections
 /**
  * The library timeline: a three-column grid grouped by day, month, or year.
  *
- * The timeline reads oldest first in a right-to-left grid ([RtlMediaGrid]), so
- * the newest item is the last cell at the bottom left, and the grid opens
- * scrolled to it; changing the grouping re-positions the grid at the newest
- * item again.
+ * The timeline reads oldest first, so the newest item is the last cell at the
+ * bottom right, and the grid opens scrolled to it; changing the grouping
+ * re-positions the grid at the newest item again.
  *
  * [zoneOffsetSeconds] and [todayMs] are inputs rather than clock reads so a
  * preview renders the same headings as the running app. The grid's own loading
@@ -92,29 +95,32 @@ fun LibraryScreen(
             gridState.scrollToItem(cellCount - 1)
         }
     }
-    RtlMediaGrid(state = gridState, modifier = modifier) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        state = gridState,
+        modifier = modifier,
+        contentPadding = PaddingValues(1.5.dp),
+        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+        verticalArrangement = Arrangement.spacedBy(1.5.dp),
+    ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "grouping") {
-            LtrContent { GroupingControl(grouping, onGroupingChange) }
+            GroupingControl(grouping, onGroupingChange)
         }
         grouped.forEach { section ->
             item(span = { GridItemSpan(maxLineSpan) }, key = "section-${section.key}") {
-                LtrContent {
-                    LibrarySectionHeader(
-                        sectionKey = section.key,
-                        grouping = grouping,
-                        todayMs = todayMs,
-                        zoneOffsetSeconds = zoneOffsetSeconds,
-                    )
-                }
+                LibrarySectionHeader(
+                    sectionKey = section.key,
+                    grouping = grouping,
+                    todayMs = todayMs,
+                    zoneOffsetSeconds = zoneOffsetSeconds,
+                )
             }
             items(section.items, key = { it.id }) { item ->
-                LtrContent {
-                    MediaGridCell(
-                        item = item,
-                        onClick = { onOpenItem(item.id) },
-                        thumbnail = thumbnail,
-                    )
-                }
+                MediaGridCell(
+                    item = item,
+                    onClick = { onOpenItem(item.id) },
+                    thumbnail = thumbnail,
+                )
             }
         }
     }

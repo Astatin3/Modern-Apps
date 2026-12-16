@@ -38,7 +38,9 @@ import kotlinx.coroutines.launch
 /**
  * Full-screen pager viewer over [items], opening at [startId].
  *
- * Chrome is drawn inside the black content because the design is full-bleed:
+ * [items] arrives newest first; pages run oldest to newest left to right, so the
+ * newest media sits at the right edge and older items are reached by paging
+ * left. Chrome is drawn inside the black content because the design is full-bleed:
  * [AppScaffold] supplies insets but no bars. Classic XMP motion photos are
  * probed per settled page for the LIVE label; their clip is never played.
  * Video pages resolve their content URI so [ViewerPage] can paint the cover
@@ -67,28 +69,32 @@ fun ViewerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val messenger = rememberMessenger()
-    val startIndex = remember(items, startId) { items.indexOfFirst { it.id == startId } }
+    // HorizontalPager lays page 0 at the left edge. Reversing the newest-first
+    // input puts the newest media on the last (rightmost) page, so swiping
+    // right from it walks through older items.
+    val pages = remember(items) { items.asReversed() }
+    val startIndex = remember(pages, startId) { pages.indexOfFirst { it.id == startId } }
     val pagerState =
         rememberPagerState(
             initialPage = startIndex.coerceAtLeast(0),
-            pageCount = { items.size },
+            pageCount = { pages.size },
         )
     var appliedStart by remember(startId) { mutableStateOf(false) }
-    LaunchedEffect(items, startIndex) {
-        if (!appliedStart && startIndex >= 0 && items.isNotEmpty()) {
+    LaunchedEffect(pages, startIndex) {
+        if (!appliedStart && startIndex >= 0 && pages.isNotEmpty()) {
             pagerState.scrollToPage(startIndex)
             appliedStart = true
         }
     }
-    LaunchedEffect(isReady, items.isEmpty()) {
-        if (isReady && items.isEmpty()) onBack()
+    LaunchedEffect(isReady, pages.isEmpty()) {
+        if (isReady && pages.isEmpty()) onBack()
     }
-    if (items.isEmpty()) {
+    if (pages.isEmpty()) {
         Box(Modifier.fillMaxSize().background(Color.Black))
         return
     }
 
-    val current = items.getOrNull(pagerState.currentPage)
+    val current = pages.getOrNull(pagerState.currentPage)
     var clip by remember(current?.id) { mutableStateOf<MotionClip?>(null) }
     LaunchedEffect(current?.id, painterOverride) {
         clip = null
@@ -125,9 +131,9 @@ fun ViewerScreen(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                key = { page -> items.getOrNull(page)?.id ?: page },
+                key = { page -> pages.getOrNull(page)?.id ?: page },
             ) { page ->
-                val pageItem = items.getOrNull(page) ?: return@HorizontalPager
+                val pageItem = pages.getOrNull(page) ?: return@HorizontalPager
                 val onCurrentPage = pageItem.id == current?.id
                 ViewerPage(
                     item = pageItem,
